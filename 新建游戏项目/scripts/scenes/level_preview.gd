@@ -13,8 +13,14 @@ const CONTENT_MAX_WIDTH: float = 1180.0
 const CONTENT_MARGIN: float = 24.0
 const BACK_BUTTON_SIZE: Vector2 = Vector2(68, 68)
 const BACK_BUTTON_MARGIN: float = 22.0
+const DRAG_THRESHOLD: float = 8.0
 
 var _level_data: LevelData
+var _enemy_scroll: ScrollContainer
+var _dragging_enemy_scroll: bool = false
+var _enemy_drag_start_y: float = 0.0
+var _enemy_drag_start_scroll: int = 0
+var _enemy_drag_moved: bool = false
 
 func _ready() -> void:
 	AudioManager.play_bgm("menu")
@@ -211,15 +217,18 @@ func _create_tower_row(tower_type: String, tower_data: TowerData) -> Control:
 func _fill_enemy_panel(panel: PanelContainer) -> void:
 	var vbox: VBoxContainer = _get_panel_content(panel)
 	var scroll: ScrollContainer = ScrollContainer.new()
+	_enemy_scroll = scroll
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.mouse_filter = Control.MOUSE_FILTER_STOP
 	vbox.add_child(scroll)
 
 	var list: VBoxContainer = VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 10)
+	list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	scroll.add_child(list)
 
 	for monster_type: String in _get_level_monster_types():
@@ -231,6 +240,7 @@ func _fill_enemy_panel(panel: PanelContainer) -> void:
 func _create_enemy_row(monster_type: String, monster_data: MonsterData) -> Control:
 	var row: PanelContainer = PanelContainer.new()
 	row.custom_minimum_size = Vector2(0, 104)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_stylebox_override("panel", _create_item_stylebox())
 
 	var margin: MarginContainer = MarginContainer.new()
@@ -238,10 +248,12 @@ func _create_enemy_row(monster_type: String, monster_data: MonsterData) -> Contr
 	margin.add_theme_constant_override("margin_top", 8)
 	margin.add_theme_constant_override("margin_right", 10)
 	margin.add_theme_constant_override("margin_bottom", 8)
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(margin)
 
 	var hbox: HBoxContainer = HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 10)
+	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_child(hbox)
 
 	var icon: TextureRect = TextureRect.new()
@@ -249,11 +261,13 @@ func _create_enemy_row(monster_type: String, monster_data: MonsterData) -> Contr
 	icon.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.texture = _load_monster_icon(monster_type)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hbox.add_child(icon)
 
 	var info: VBoxContainer = VBoxContainer.new()
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.add_theme_constant_override("separation", 3)
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hbox.add_child(info)
 
 	info.add_child(_create_item_name_label(_monster_display_name(monster_type, monster_data)))
@@ -377,6 +391,7 @@ func _create_item_name_label(text_value: String) -> Label:
 	label.add_theme_color_override("font_color", Color(1.0, 0.91, 0.66))
 	label.add_theme_color_override("font_outline_color", Color(0.08, 0.04, 0.02))
 	label.add_theme_constant_override("outline_size", 2)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
 
 func _create_stat_label(text_value: String) -> Label:
@@ -384,6 +399,7 @@ func _create_stat_label(text_value: String) -> Label:
 	label.text = text_value
 	label.add_theme_font_size_override("font_size", 14)
 	label.add_theme_color_override("font_color", Color(0.82, 0.78, 0.68))
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
 
 func _load_tower_icon(tower_type: String) -> Texture2D:
@@ -527,6 +543,40 @@ func _create_map_frame_stylebox() -> StyleBoxFlat:
 	style.border_width_bottom = 2
 	style.border_color = Color(0.36, 0.25, 0.13)
 	return style
+
+func _input(event: InputEvent) -> void:
+	if not _enemy_scroll:
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		var mouse_event: InputEventMouseButton = event as InputEventMouseButton
+		if mouse_event.pressed and _enemy_scroll.get_global_rect().has_point(mouse_event.position):
+			_dragging_enemy_scroll = true
+			_enemy_drag_moved = false
+			_enemy_drag_start_y = mouse_event.position.y
+			_enemy_drag_start_scroll = _enemy_scroll.scroll_vertical
+		elif not mouse_event.pressed and _dragging_enemy_scroll:
+			_dragging_enemy_scroll = false
+	elif event is InputEventMouseMotion and _dragging_enemy_scroll:
+		_drag_enemy_scroll((event as InputEventMouseMotion).position.y)
+	elif event is InputEventScreenTouch:
+		var touch_event: InputEventScreenTouch = event as InputEventScreenTouch
+		if touch_event.pressed and _enemy_scroll.get_global_rect().has_point(touch_event.position):
+			_dragging_enemy_scroll = true
+			_enemy_drag_moved = false
+			_enemy_drag_start_y = touch_event.position.y
+			_enemy_drag_start_scroll = _enemy_scroll.scroll_vertical
+		elif not touch_event.pressed and _dragging_enemy_scroll:
+			_dragging_enemy_scroll = false
+	elif event is InputEventScreenDrag and _dragging_enemy_scroll:
+		_drag_enemy_scroll((event as InputEventScreenDrag).position.y)
+
+func _drag_enemy_scroll(current_y: float) -> void:
+	var delta_y: float = current_y - _enemy_drag_start_y
+	if absf(delta_y) > DRAG_THRESHOLD:
+		_enemy_drag_moved = true
+	if _enemy_drag_moved:
+		_enemy_scroll.scroll_vertical = max(0, _enemy_drag_start_scroll - int(delta_y))
+		accept_event()
 
 func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file("res://scenes/LevelSelect.tscn")
