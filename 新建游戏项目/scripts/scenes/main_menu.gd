@@ -68,9 +68,9 @@ func _setup_ui() -> void:
 
 	var top_buttons: Control = Control.new()
 	top_buttons.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	top_buttons.offset_left = -212
+	top_buttons.offset_left = -340
 	top_buttons.offset_top = 24
-	top_buttons.offset_right = -24
+	top_buttons.offset_right = -152
 	top_buttons.offset_bottom = 68
 	top_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(top_buttons)
