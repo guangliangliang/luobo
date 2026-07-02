@@ -23,7 +23,7 @@ func set_result_data(data: Dictionary) -> void:
 func _play_result_bgm() -> void:
 	if not AudioManager:
 		return
-	AudioManager.play_bgm("victory" if _result_data.get("won", false) else "defeat")
+	AudioManager.play_bgm("victory" if _result_data.get("won", false) else "defeat", true)
 
 func _setup_ui() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

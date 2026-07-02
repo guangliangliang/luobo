@@ -26,6 +26,7 @@ const SFX_MIN_INTERVALS: Dictionary = {
 	"attack_ice": 55,
 	"monster_die": 45,
 }
+const BGM_RECOVERY_CHECK_INTERVAL: float = 0.35
 
 var _bgm_player: AudioStreamPlayer
 var _bgm_streams: Dictionary = {}
@@ -37,16 +38,29 @@ var _sfx_enabled: bool = true
 var _bgm_volume: float = 0.5
 var _sfx_volume: float = 0.5
 var _current_bgm: String = ""
+var _bgm_recovery_timer: float = 0.0
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_create_bgm_player()
 	_create_sfx_pool()
 	_prewarm_bgm_streams()
 	_prewarm_sfx_streams()
+	set_process(true)
+
+func _process(delta: float) -> void:
+	if _current_bgm.is_empty() or not _bgm_player or _bgm_player.playing:
+		_bgm_recovery_timer = 0.0
+		return
+	_bgm_recovery_timer += delta
+	if _bgm_recovery_timer >= BGM_RECOVERY_CHECK_INTERVAL:
+		_bgm_recovery_timer = 0.0
+		play_bgm(_current_bgm, true)
 
 func _create_bgm_player() -> void:
 	_bgm_player = AudioStreamPlayer.new()
 	_bgm_player.name = "BGMPlayer"
+	_bgm_player.process_mode = Node.PROCESS_MODE_ALWAYS
 	_bgm_player.volume_db = _volume_to_db(_bgm_volume)
 	add_child(_bgm_player)
 
@@ -75,12 +89,14 @@ func play_bgm(name: String, restart: bool = false) -> void:
 	if _bgm_player.stream != stream:
 		_bgm_player.stream = stream
 	_current_bgm = name
+	_bgm_recovery_timer = 0.0
 	_bgm_player.play()
 
 func stop_bgm() -> void:
 	if _bgm_player and _bgm_player.playing:
 		_bgm_player.stop()
 	_current_bgm = ""
+	_bgm_recovery_timer = 0.0
 
 func play_sfx(name: String) -> void:
 	if not _sfx_enabled:

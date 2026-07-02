@@ -12,7 +12,7 @@ dest_files=["res://.godot/imported/defeat.ogg-21c1ca2aa393b91e85fc1dbc3a7c9b76.o
 
 [params]
 
-loop=false
+loop=true
 loop_offset=0
 bpm=0
 beat_count=0

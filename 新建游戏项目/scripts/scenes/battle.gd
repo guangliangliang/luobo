@@ -50,7 +50,6 @@ var _suppress_tower_menu_gold_update: bool = false
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Engine.time_scale = NORMAL_TIME_SCALE
-	AudioManager.play_bgm("battle")
 	_level_data = GameManager.get_level_data(GameManager.current_level_id)
 	if not _level_data:
 		return
@@ -59,6 +58,7 @@ func _ready() -> void:
 	TOWER_SCRIPT.prewarm_tower_textures()
 	PROJECTILE_SCRIPT.prewarm_projectile_assets()
 	_create_battle_scene()
+	AudioManager.play_bgm("battle")
 	GameManager.start_battle(GameManager.current_level_id)
 	_start_countdown()
 
