@@ -261,6 +261,7 @@ func _create_enemy_row(monster_type: String, monster_data: MonsterData) -> Contr
 	icon.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.texture = _load_monster_icon(monster_type)
+	icon.flip_h = true
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hbox.add_child(icon)
 
@@ -324,19 +325,30 @@ func _redraw_map_preview(preview: Control) -> void:
 	var scale: float = minf(area_size.x / MAP_SOURCE_SIZE.x, area_size.y / MAP_SOURCE_SIZE.y)
 	var origin: Vector2 = (area_size - MAP_SOURCE_SIZE * scale) * 0.5
 
+	# 先绘制所有路径的边框
 	for path_points: PackedVector2Array in _level_data.path_points:
 		if path_points.size() < 2:
 			continue
 		var border: Line2D = Line2D.new()
-		border.width = _level_data.path_width * scale + 8
-		border.default_color = Color(0.22, 0.12, 0.06, 0.62)
+		border.width = _level_data.path_width * scale + 8 * scale
+		border.default_color = Color(0.35, 0.25, 0.15)
+		border.joint_mode = Line2D.LINE_JOINT_ROUND
+		border.begin_cap_mode = Line2D.LINE_CAP_ROUND
+		border.end_cap_mode = Line2D.LINE_CAP_ROUND
 		for point: Vector2 in path_points:
 			border.add_point(origin + point * scale)
 		preview.add_child(border)
-
+	
+	# 再绘制所有路径的主路线
+	for path_points: PackedVector2Array in _level_data.path_points:
+		if path_points.size() < 2:
+			continue
 		var line: Line2D = Line2D.new()
 		line.width = _level_data.path_width * scale
 		line.default_color = _level_data.path_color
+		line.joint_mode = Line2D.LINE_JOINT_ROUND
+		line.begin_cap_mode = Line2D.LINE_CAP_ROUND
+		line.end_cap_mode = Line2D.LINE_CAP_ROUND
 		for point: Vector2 in path_points:
 			line.add_point(origin + point * scale)
 		preview.add_child(line)
