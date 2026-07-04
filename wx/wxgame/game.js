@@ -1,5 +1,6 @@
 import './weapp-adapter'
 import './godot-loader'
+import './share-helper'
 function checkUpdate() {
     const updateManager = wx.getUpdateManager();
     updateManager.onCheckForUpdate(() => {
@@ -23,6 +24,58 @@ function checkUpdate() {
     });
 }
 checkUpdate()
+
+function initShare() {
+    wx.showShareMenu({
+        withShareTicket: true,
+        menus: ['shareAppMessage', 'shareTimeline'],
+        success() {
+            console.log('分享菜单设置成功');
+        },
+        fail(err) {
+            console.error('分享菜单设置失败:', err);
+        }
+    });
+
+    wx.onShareAppMessage(() => {
+        return {
+            title: '守卫村庄',
+            imageUrl: 'images/logo.png',
+            query: ''
+        };
+    });
+
+    wx.onShareTimeline(() => {
+        return {
+            title: '守卫村庄',
+            imageUrl: 'images/logo.png',
+            query: ''
+        };
+    });
+}
+initShare()
+
+GameGlobal.shareGame = function() {
+    wx.shareAppMessage({
+        title: '守卫村庄',
+        imageUrl: 'images/logo.png',
+        query: '',
+        success() {
+            console.log('分享成功');
+        },
+        fail(err) {
+            console.error('分享失败:', err);
+        }
+    });
+};
+
+GameGlobal.showShareMenu = function() {
+    wx.showShareMenu({
+        withShareTicket: true,
+        menus: ['shareAppMessage', 'shareTimeline']
+    });
+};
+
 // Configuration
 const config = {
     textConfig: {
