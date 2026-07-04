@@ -206,15 +206,41 @@
             value: true
         })
 
-        const _wx$getSystemInfoSync = wx.getSystemInfoSync()
-        const screenWidth = _wx$getSystemInfoSync.screenWidth
-        const screenHeight = _wx$getSystemInfoSync.screenHeight
-        const devicePixelRatio = _wx$getSystemInfoSync.devicePixelRatio
+        function getWxWindowInfo() {
+            return wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
+        }
 
-        const innerWidth = exports.innerWidth = screenWidth
-        const innerHeight = exports.innerHeight = screenHeight
+        function toNumber(value, fallback) {
+            const ret = Number(value)
+            return Number.isFinite(ret) && ret > 0 ? ret : fallback
+        }
+
+        const wxWindowInfo = getWxWindowInfo()
+        const rawScreenWidth = toNumber(wxWindowInfo.screenWidth, wxWindowInfo.windowWidth)
+        const rawScreenHeight = toNumber(wxWindowInfo.screenHeight, wxWindowInfo.windowHeight)
+        const devicePixelRatio = toNumber(wxWindowInfo.pixelRatio, wxWindowInfo.devicePixelRatio || 1)
+
+        const innerWidth = exports.innerWidth = Math.max(rawScreenWidth, rawScreenHeight)
+        const innerHeight = exports.innerHeight = Math.min(rawScreenWidth, rawScreenHeight)
+        const safeArea = exports.safeArea = wxWindowInfo.safeArea || {
+            left: 0,
+            top: 0,
+            right: innerWidth,
+            bottom: innerHeight,
+            width: innerWidth,
+            height: innerHeight
+        }
+
         exports.devicePixelRatio = devicePixelRatio
+        GameGlobal.__wxGameScreenInfo = {
+            width: innerWidth,
+            height: innerHeight,
+            pixelRatio: devicePixelRatio,
+            safeArea: safeArea
+        }
         const screen = exports.screen = {
+            width: innerWidth,
+            height: innerHeight,
             availWidth: innerWidth,
             availHeight: innerHeight
         }
