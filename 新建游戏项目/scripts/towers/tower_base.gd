@@ -294,7 +294,7 @@ func _setup_base_sprite() -> void:
 	_base_sprite.name = "BaseSprite"
 	_base_sprite.texture = _make_base_texture()
 	_base_sprite.centered = true
-	_base_sprite.position = Vector2(0, -4)
+	_base_sprite.position = Vector2.ZERO
 	_base_sprite.scale = Vector2.ONE * (93.0 / maxf(_base_sprite.texture.get_width(), _base_sprite.texture.get_height()))
 	_base_sprite.z_index = -1
 	add_child(_base_sprite)
