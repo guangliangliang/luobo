@@ -179,14 +179,14 @@ func _find_child_recursive(node: Node, name: String) -> Node:
 
 func _on_restart() -> void:
 	GameManager.current_level_id = _result_data.get("level_id", 1)
-	get_tree().change_scene_to_file("res://scenes/Battle.tscn")
+	get_tree().call_deferred("change_scene_to_file", "res://scenes/Battle.tscn")
 
 func _on_level_select() -> void:
-	get_tree().change_scene_to_file("res://scenes/LevelSelect.tscn")
+	get_tree().call_deferred("change_scene_to_file", "res://scenes/LevelSelect.tscn")
 
 func _on_next() -> void:
 	var next_id: int = _result_data.get("level_id", 1) + 1
 	var max_level: int = GameManager.level_datas.size()
 	if next_id <= max_level:
 		GameManager.current_level_id = next_id
-		get_tree().change_scene_to_file("res://scenes/Battle.tscn")
+		get_tree().call_deferred("change_scene_to_file", "res://scenes/Battle.tscn")

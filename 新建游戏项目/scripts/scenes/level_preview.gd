@@ -26,7 +26,7 @@ func _ready() -> void:
 	AudioManager.play_bgm("menu")
 	_level_data = GameManager.get_level_data(GameManager.current_level_id)
 	if not _level_data:
-		get_tree().change_scene_to_file("res://scenes/LevelSelect.tscn")
+		get_tree().call_deferred("change_scene_to_file", "res://scenes/LevelSelect.tscn")
 		return
 	_setup_ui()
 
@@ -579,7 +579,7 @@ func _drag_enemy_scroll(current_y: float) -> void:
 		accept_event()
 
 func _on_back_pressed() -> void:
-	get_tree().change_scene_to_file("res://scenes/LevelSelect.tscn")
+	get_tree().call_deferred("change_scene_to_file", "res://scenes/LevelSelect.tscn")
 
 func _on_start_pressed() -> void:
-	get_tree().change_scene_to_file("res://scenes/Battle.tscn")
+	get_tree().call_deferred("change_scene_to_file", "res://scenes/Battle.tscn")

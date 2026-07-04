@@ -40,4 +40,4 @@ func _show_result(won: bool) -> void:
 	SaveManager.update_best_score(GameManager.kill_count * 10 + GameManager.total_gold_earned)
 	GameManager.set_result(won, _level_data.level_id)
 	GameManager.is_battle_active = false
-	get_tree().change_scene_to_file("res://scenes/Result.tscn")
+	get_tree().call_deferred("change_scene_to_file", "res://scenes/Result.tscn")

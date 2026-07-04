@@ -183,9 +183,10 @@ func _spawn_hit_effect() -> void:
 		_active_hit_effects += 1
 		root.add_child(effect)
 		effect.play("hit")
-		effect.animation_finished.connect(func(): _release_hit_effect(effect), CONNECT_ONE_SHOT)
-		effect.tree_exiting.connect(func(): _release_hit_effect(effect, false), CONNECT_ONE_SHOT)
-		root.get_tree().create_timer(HIT_EFFECT_LIFETIME).timeout.connect(func(): _release_hit_effect(effect), CONNECT_ONE_SHOT)
+		var effect_id: int = effect.get_instance_id()
+		effect.animation_finished.connect(_release_hit_effect_by_id.bind(effect_id), CONNECT_ONE_SHOT)
+		effect.tree_exiting.connect(_release_hit_effect_by_id.bind(effect_id, false), CONNECT_ONE_SHOT)
+		root.get_tree().create_timer(HIT_EFFECT_LIFETIME).timeout.connect(_release_hit_effect_by_id.bind(effect_id), CONNECT_ONE_SHOT)
 
 static func _release_hit_effect(effect: AnimatedSprite2D, should_free: bool = true) -> void:
 	if not is_instance_valid(effect):
@@ -196,6 +197,11 @@ static func _release_hit_effect(effect: AnimatedSprite2D, should_free: bool = tr
 	_active_hit_effects = maxi(0, _active_hit_effects - 1)
 	if should_free:
 		effect.queue_free()
+
+static func _release_hit_effect_by_id(effect_id: int, should_free: bool = true) -> void:
+	var effect := instance_from_id(effect_id) as AnimatedSprite2D
+	if effect:
+		_release_hit_effect(effect, should_free)
 
 static func _get_effect_frames(tower_type: String) -> SpriteFrames:
 	if not _hit_effect_frames_cache.has(tower_type):

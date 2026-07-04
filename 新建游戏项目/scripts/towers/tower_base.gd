@@ -129,14 +129,15 @@ func _exit_tree() -> void:
 
 func show_range(show: bool) -> void:
 	_show_range = show
-	queue_redraw()
+	if is_inside_tree():
+		queue_redraw()
 
 func _calculate_range_circle() -> void:
 	_range_circle_points.clear()
 	var segments: int = 48
 	var r: float = get_attack_range()
 	_attack_range_squared = r * r
-	for i in range(segments + 1):
+	for i in range(segments):
 		var angle: float = TAU * float(i) / float(segments)
 		_range_circle_points.append(Vector2(cos(angle), sin(angle)) * r)
 
@@ -247,8 +248,13 @@ func _get_attack_origin_global_position() -> Vector2:
 func _draw() -> void:
 	if _show_range:
 		var range_points: PackedVector2Array = _get_range_circle_draw_points()
-		draw_colored_polygon(range_points, Color(1, 1, 1, 0.1))
-		draw_polyline(range_points, Color(1, 1, 1, 0.3), 1.0)
+		if range_points.size() >= 3:
+			draw_colored_polygon(range_points, Color(1, 1, 1, 0.1))
+			var outline_points := PackedVector2Array()
+			for point: Vector2 in range_points:
+				outline_points.append(point)
+			outline_points.append(outline_points[0])
+			draw_polyline(outline_points, Color(1, 1, 1, 0.3), 1.0)
 	
 	if _sprite and _sprite.visible:
 		return

@@ -275,9 +275,10 @@ func _spawn_death_smoke() -> void:
 		_active_death_smoke_effects += 1
 		root.add_child(effect)
 		effect.play("smoke")
-		effect.animation_finished.connect(func(): _release_death_smoke_effect(effect), CONNECT_ONE_SHOT)
-		effect.tree_exiting.connect(func(): _release_death_smoke_effect(effect, false), CONNECT_ONE_SHOT)
-		root.get_tree().create_timer(DEATH_SMOKE_LIFETIME).timeout.connect(func(): _release_death_smoke_effect(effect), CONNECT_ONE_SHOT)
+		var effect_id: int = effect.get_instance_id()
+		effect.animation_finished.connect(_release_death_smoke_effect_by_id.bind(effect_id), CONNECT_ONE_SHOT)
+		effect.tree_exiting.connect(_release_death_smoke_effect_by_id.bind(effect_id, false), CONNECT_ONE_SHOT)
+		root.get_tree().create_timer(DEATH_SMOKE_LIFETIME).timeout.connect(_release_death_smoke_effect_by_id.bind(effect_id), CONNECT_ONE_SHOT)
 
 static func _release_death_smoke_effect(effect: AnimatedSprite2D, should_free: bool = true) -> void:
 	if not is_instance_valid(effect):
@@ -288,6 +289,11 @@ static func _release_death_smoke_effect(effect: AnimatedSprite2D, should_free: b
 	_active_death_smoke_effects = maxi(0, _active_death_smoke_effects - 1)
 	if should_free:
 		effect.queue_free()
+
+static func _release_death_smoke_effect_by_id(effect_id: int, should_free: bool = true) -> void:
+	var effect := instance_from_id(effect_id) as AnimatedSprite2D
+	if effect:
+		_release_death_smoke_effect(effect, should_free)
 
 static func _get_death_smoke_frames() -> SpriteFrames:
 	if not _death_smoke_frames_cache:
@@ -429,54 +435,72 @@ func _get_health_color_dark(health_pct: float) -> Color:
 		return Color(0.8, 0.15, 0.1)
 
 func _draw_rounded_rect(rect: Rect2, color: Color, corner_radius: float) -> void:
+	if rect.size.x <= 0.5 or rect.size.y <= 0.5:
+		return
+	var safe_radius: float = minf(maxf(corner_radius, 0.0), minf(rect.size.x, rect.size.y) * 0.5)
+	if safe_radius <= 0.5:
+		draw_rect(rect, color)
+		return
+
 	var points = PackedVector2Array()
 	
 	# 左上角
-	points.append(Vector2(rect.position.x + corner_radius, rect.position.y))
-	points.append(Vector2(rect.position.x + rect.size.x - corner_radius, rect.position.y))
+	points.append(Vector2(rect.position.x + safe_radius, rect.position.y))
+	points.append(Vector2(rect.position.x + rect.size.x - safe_radius, rect.position.y))
 	
 	# 右上角圆弧
 	for i in range(9):
 		var angle = -PI / 2 + (PI / 2) * (i / 8.0)
 		points.append(Vector2(
-			rect.position.x + rect.size.x - corner_radius + cos(angle) * corner_radius,
-			rect.position.y + corner_radius + sin(angle) * corner_radius
+			rect.position.x + rect.size.x - safe_radius + cos(angle) * safe_radius,
+			rect.position.y + safe_radius + sin(angle) * safe_radius
 		))
 	
 	# 右边
-	points.append(Vector2(rect.position.x + rect.size.x, rect.position.y + rect.size.y - corner_radius))
+	points.append(Vector2(rect.position.x + rect.size.x, rect.position.y + rect.size.y - safe_radius))
 	
 	# 右下角圆弧
 	for i in range(9):
 		var angle = 0 + (PI / 2) * (i / 8.0)
 		points.append(Vector2(
-			rect.position.x + rect.size.x - corner_radius + cos(angle) * corner_radius,
-			rect.position.y + rect.size.y - corner_radius + sin(angle) * corner_radius
+			rect.position.x + rect.size.x - safe_radius + cos(angle) * safe_radius,
+			rect.position.y + rect.size.y - safe_radius + sin(angle) * safe_radius
 		))
 	
 	# 下边
-	points.append(Vector2(rect.position.x + corner_radius, rect.position.y + rect.size.y))
+	points.append(Vector2(rect.position.x + safe_radius, rect.position.y + rect.size.y))
 	
 	# 左下角圆弧
 	for i in range(9):
 		var angle = PI / 2 + (PI / 2) * (i / 8.0)
 		points.append(Vector2(
-			rect.position.x + corner_radius + cos(angle) * corner_radius,
-			rect.position.y + rect.size.y - corner_radius + sin(angle) * corner_radius
+			rect.position.x + safe_radius + cos(angle) * safe_radius,
+			rect.position.y + rect.size.y - safe_radius + sin(angle) * safe_radius
 		))
 	
 	# 左边
-	points.append(Vector2(rect.position.x, rect.position.y + corner_radius))
+	points.append(Vector2(rect.position.x, rect.position.y + safe_radius))
 	
 	# 左上角圆弧
 	for i in range(9):
 		var angle = PI + (PI / 2) * (i / 8.0)
 		points.append(Vector2(
-			rect.position.x + corner_radius + cos(angle) * corner_radius,
-			rect.position.y + corner_radius + sin(angle) * corner_radius
+			rect.position.x + safe_radius + cos(angle) * safe_radius,
+			rect.position.y + safe_radius + sin(angle) * safe_radius
 		))
 	
-	draw_colored_polygon(points, color)
+	points = _remove_duplicate_polygon_points(points)
+	if points.size() >= 3:
+		draw_colored_polygon(points, color)
+
+func _remove_duplicate_polygon_points(points: PackedVector2Array) -> PackedVector2Array:
+	var cleaned := PackedVector2Array()
+	for point: Vector2 in points:
+		if cleaned.is_empty() or not cleaned[cleaned.size() - 1].is_equal_approx(point):
+			cleaned.append(point)
+	if cleaned.size() > 1 and cleaned[0].is_equal_approx(cleaned[cleaned.size() - 1]):
+		cleaned.remove_at(cleaned.size() - 1)
+	return cleaned
 
 func _update_health_animation(delta: float) -> void:
 	if is_health_animating:
@@ -508,8 +532,9 @@ func _spawn_reach_end_effect() -> void:
 	if root:
 		root.add_child(effect)
 		effect.play("smoke")
-		effect.animation_finished.connect(func(): _release_reach_end_effect(effect), CONNECT_ONE_SHOT)
-		root.get_tree().create_timer(DEATH_SMOKE_LIFETIME).timeout.connect(func(): _release_reach_end_effect(effect), CONNECT_ONE_SHOT)
+		var effect_id: int = effect.get_instance_id()
+		effect.animation_finished.connect(_release_reach_end_effect_by_id.bind(effect_id), CONNECT_ONE_SHOT)
+		root.get_tree().create_timer(DEATH_SMOKE_LIFETIME).timeout.connect(_release_reach_end_effect_by_id.bind(effect_id), CONNECT_ONE_SHOT)
 
 static func _release_reach_end_effect(effect: AnimatedSprite2D) -> void:
 	if not is_instance_valid(effect):
@@ -518,6 +543,11 @@ static func _release_reach_end_effect(effect: AnimatedSprite2D) -> void:
 		return
 	effect.set_meta("released", true)
 	effect.queue_free()
+
+static func _release_reach_end_effect_by_id(effect_id: int) -> void:
+	var effect := instance_from_id(effect_id) as AnimatedSprite2D
+	if effect:
+		_release_reach_end_effect(effect)
 
 func _play_reach_end_animation() -> void:
 	var tween: Tween = create_tween()
@@ -533,7 +563,7 @@ func _add_reach_end_trails() -> void:
 	var trail_count: int = 3
 	for i in range(trail_count):
 		var delay: float = float(i) * 0.08
-		get_tree().create_timer(delay).timeout.connect(func(idx = i): _draw_single_trail(idx, trail_count, uses_sprite))
+		get_tree().create_timer(delay).timeout.connect(_draw_single_trail.bind(i, trail_count, uses_sprite), CONNECT_ONE_SHOT)
 
 func _draw_single_trail(idx: int, total: int, uses_sprite: bool) -> void:
 	if not is_instance_valid(self):

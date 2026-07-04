@@ -433,7 +433,7 @@ func _on_confirm_exit_level() -> void:
 	if _is_paused:
 		_toggle_pause()
 	GameManager.is_battle_active = false
-	get_tree().change_scene_to_file("res://scenes/LevelSelect.tscn")
+	get_tree().call_deferred("change_scene_to_file", "res://scenes/LevelSelect.tscn")
 
 func _on_cancel_exit_level() -> void:
 	_confirm_exit_level_dialog.hide_dialog()
@@ -448,7 +448,7 @@ func _on_restart_level() -> void:
 	_settings_dialog.hide_dialog()
 	if _is_paused:
 		_toggle_pause()
-	get_tree().change_scene_to_file("res://scenes/Battle.tscn")
+	get_tree().call_deferred("change_scene_to_file", "res://scenes/Battle.tscn")
 
 func _on_continue() -> void:
 	_settings_dialog.hide_dialog()
@@ -687,9 +687,13 @@ func _village_health_bar_flash() -> void:
 	var flash_style: StyleBoxFlat = original_style.duplicate()
 	flash_style.bg_color = Color(1.0, 0.2, 0.2)
 	_village_health_bar.add_theme_stylebox_override("fill", flash_style)
-	tween.tween_callback(func(): _village_health_bar.add_theme_stylebox_override("fill", original_style)).set_delay(0.1)
-	tween.tween_callback(func(): _village_health_bar.add_theme_stylebox_override("fill", flash_style)).set_delay(0.1)
-	tween.tween_callback(func(): _village_health_bar.add_theme_stylebox_override("fill", original_style)).set_delay(0.1)
+	tween.tween_callback(_set_village_health_bar_fill_style.bind(original_style)).set_delay(0.1)
+	tween.tween_callback(_set_village_health_bar_fill_style.bind(flash_style)).set_delay(0.1)
+	tween.tween_callback(_set_village_health_bar_fill_style.bind(original_style)).set_delay(0.1)
+
+func _set_village_health_bar_fill_style(style: StyleBoxFlat) -> void:
+	if _village_health_bar:
+		_village_health_bar.add_theme_stylebox_override("fill", style)
 
 func _spawn_damage_popup() -> void:
 	var canvas: CanvasLayer = CanvasLayer.new()

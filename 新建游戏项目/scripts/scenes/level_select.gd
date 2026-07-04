@@ -269,10 +269,10 @@ func _on_level_pressed(level_id: int) -> void:
 	if Time.get_ticks_msec() < _suppress_press_until_ms:
 		return
 	GameManager.current_level_id = level_id
-	get_tree().change_scene_to_packed(LEVEL_PREVIEW_SCENE)
+	get_tree().call_deferred("change_scene_to_packed", LEVEL_PREVIEW_SCENE)
 
 func _on_back_pressed() -> void:
-	get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+	get_tree().call_deferred("change_scene_to_file", "res://scenes/MainMenu.tscn")
 
 func _generate_level_thumbnail(level_data: LevelData) -> Control:
 	var container: Control = Control.new()

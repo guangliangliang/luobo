@@ -441,11 +441,10 @@ func _spawn_leaf() -> void:
 	var target_y: float = viewport_size.y + 30
 	var duration: float = randf_range(4.0, 6.0)
 	
+	_atmosphere_layer.add_child(leaf)
 	var tween: Tween = create_tween()
 	tween.tween_property(leaf, "position:y", target_y, duration)
-	tween.finished.connect(func(): leaf.queue_free())
-	
-	_atmosphere_layer.add_child(leaf)
+	tween.finished.connect(_queue_free_node_by_id.bind(leaf.get_instance_id()), CONNECT_ONE_SHOT)
 
 func _spawn_bird() -> void:
 	var viewport_size: Vector2 = get_viewport_rect().size
@@ -459,11 +458,15 @@ func _spawn_bird() -> void:
 	var target_x: float = viewport_size.x + 30
 	var duration: float = randf_range(4.0, 6.0)
 	
+	_atmosphere_layer.add_child(bird)
 	var tween: Tween = create_tween()
 	tween.tween_property(bird, "position:x", target_x, duration)
-	tween.finished.connect(func(): bird.queue_free())
-	
-	_atmosphere_layer.add_child(bird)
+	tween.finished.connect(_queue_free_node_by_id.bind(bird.get_instance_id()), CONNECT_ONE_SHOT)
+
+static func _queue_free_node_by_id(node_id: int) -> void:
+	var node := instance_from_id(node_id) as Node
+	if node:
+		node.queue_free()
 
 
 class BirdSprite extends Node2D:
@@ -503,7 +506,7 @@ class BirdSprite extends Node2D:
 		sprite.texture = atlas
 
 func _on_start_pressed() -> void:
-	get_tree().change_scene_to_file("res://scenes/LevelSelect.tscn")
+	get_tree().call_deferred("change_scene_to_file", "res://scenes/LevelSelect.tscn")
 
 func _on_exit_pressed() -> void:
 	get_tree().quit()
