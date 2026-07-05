@@ -3,10 +3,9 @@ extends Control
 const MENU_BG: Texture2D = preload("res://assets/ui/menu/menu_bg_village.png")
 const BACK_BUTTON_TEXTURE: Texture2D = preload("res://assets/ui/icons/icon_back_turn.svg")
 const ICON_PLAY: Texture2D = preload("res://assets/ui/icons/icon_play.svg")
-const BUTTON_NORMAL: Texture2D = preload("res://assets/ui/buttons/button_menu_normal.png")
-const BUTTON_HOVER: Texture2D = preload("res://assets/ui/buttons/button_menu_hover.png")
-const BUTTON_PRESSED: Texture2D = preload("res://assets/ui/buttons/button_menu_pressed.png")
-const BUTTON_REGION: Rect2 = Rect2(72.5, 175, 622.5, 144.5)
+const BUTTON_NORMAL: Texture2D = preload("res://assets/ui/buttons/button_menu_normal_cropped.png")
+const BUTTON_HOVER: Texture2D = preload("res://assets/ui/buttons/button_menu_hover_cropped.png")
+const BUTTON_PRESSED: Texture2D = preload("res://assets/ui/buttons/button_menu_pressed_cropped.png")
 const TOWER_TYPES: Array[String] = ["arrow", "cannon", "ice"]
 const MAP_SOURCE_SIZE: Vector2 = Vector2(1280, 720)
 const CONTENT_MAX_WIDTH: float = 1180.0
@@ -473,9 +472,11 @@ func _enemy_trait(monster_data: MonsterData) -> String:
 func _apply_menu_button_style(button: Button, font_size: int) -> void:
 	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	button.focus_mode = Control.FOCUS_NONE
-	button.add_theme_stylebox_override("normal", _make_menu_button_style(BUTTON_NORMAL))
-	button.add_theme_stylebox_override("hover", _make_menu_button_style(BUTTON_HOVER))
-	button.add_theme_stylebox_override("pressed", _make_menu_button_style(BUTTON_PRESSED))
+	var empty_style: StyleBoxEmpty = StyleBoxEmpty.new()
+	button.add_theme_stylebox_override("normal", empty_style)
+	button.add_theme_stylebox_override("hover", empty_style)
+	button.add_theme_stylebox_override("pressed", empty_style)
+	button.add_theme_stylebox_override("focus", empty_style)
 	button.add_theme_font_size_override("font_size", font_size)
 	button.add_theme_color_override("font_color", Color(1.0, 0.9, 0.48))
 	button.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.62))
@@ -485,31 +486,75 @@ func _apply_menu_button_style(button: Button, font_size: int) -> void:
 	button.add_theme_constant_override("outline_size", 2)
 	button.add_theme_constant_override("shadow_offset_x", 2)
 	button.add_theme_constant_override("shadow_offset_y", 2)
+	_add_menu_button_texture_background(button)
+
+func _add_menu_button_texture_background(button: Button) -> void:
+	var background: TextureRect = TextureRect.new()
+	background.name = "ButtonTextureBackground"
+	background.texture = BUTTON_NORMAL
+	background.show_behind_parent = true
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	button.add_child(background)
+
+	button.mouse_entered.connect(func():
+		background.texture = BUTTON_HOVER
+	)
+	button.mouse_exited.connect(func():
+		background.texture = BUTTON_NORMAL
+	)
+	button.button_down.connect(func():
+		background.texture = BUTTON_PRESSED
+	)
+	button.button_up.connect(func():
+		background.texture = BUTTON_HOVER if button.is_hovered() else BUTTON_NORMAL
+	)
 
 func _apply_button_icon(button: Button, icon: Texture2D) -> void:
+	if button.get_node_or_null("ButtonTextureBackground"):
+		_add_centered_button_content(button, icon)
+		return
 	button.icon = icon
 	button.expand_icon = true
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.add_theme_constant_override("h_separation", 8)
 	button.add_theme_constant_override("icon_max_width", 30)
 
-func _make_menu_button_style(texture: Texture2D) -> StyleBoxTexture:
-	var atlas: AtlasTexture = AtlasTexture.new()
-	atlas.atlas = texture
-	atlas.region = BUTTON_REGION
+func _add_centered_button_content(button: Button, icon: Texture2D) -> void:
+	var label_text: String = button.text
+	button.text = ""
+	button.icon = null
 
-	var style: StyleBoxTexture = StyleBoxTexture.new()
-	style.texture = atlas
-	style.draw_center = true
-	style.set_texture_margin(SIDE_LEFT, 28)
-	style.set_texture_margin(SIDE_RIGHT, 28)
-	style.set_texture_margin(SIDE_TOP, 10)
-	style.set_texture_margin(SIDE_BOTTOM, 10)
-	style.set_content_margin(SIDE_LEFT, 58)
-	style.set_content_margin(SIDE_RIGHT, 58)
-	style.set_content_margin(SIDE_TOP, 16)
-	style.set_content_margin(SIDE_BOTTOM, 20)
-	return style
+	var content: HBoxContainer = HBoxContainer.new()
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_theme_constant_override("separation", 8)
+	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	button.add_child(content)
+
+	var icon_rect: TextureRect = TextureRect.new()
+	icon_rect.texture = icon
+	icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon_rect.custom_minimum_size = Vector2(30, 30)
+	icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	content.add_child(icon_rect)
+
+	var label: Label = Label.new()
+	label.text = label_text
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	label.add_theme_font_size_override("font_size", 24)
+	label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.48))
+	label.add_theme_color_override("font_outline_color", Color(0.36, 0.12, 0.02, 0.95))
+	label.add_theme_color_override("font_shadow_color", Color(0.2, 0.08, 0.02, 0.95))
+	label.add_theme_constant_override("outline_size", 2)
+	label.add_theme_constant_override("shadow_offset_x", 2)
+	label.add_theme_constant_override("shadow_offset_y", 2)
+	content.add_child(label)
 
 func _create_panel_stylebox() -> StyleBoxFlat:
 	var style: StyleBoxFlat = StyleBoxFlat.new()
