@@ -117,13 +117,6 @@ func _setup_ui() -> void:
 	start_btn.pressed.connect(_on_start_pressed)
 	center.add_child(start_btn)
 
-	var exit_btn: Button = Button.new()
-	exit_btn.text = "退出游戏"
-	exit_btn.custom_minimum_size = Vector2(252, 78)
-	_apply_menu_button_style(exit_btn, 24)
-	exit_btn.pressed.connect(_on_exit_pressed)
-	center.add_child(exit_btn)
-
 	var dialog_canvas: CanvasLayer = CanvasLayer.new()
 	dialog_canvas.layer = 100
 	dialog_canvas.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -552,6 +545,3 @@ class BirdSprite extends Node2D:
 
 func _on_start_pressed() -> void:
 	get_tree().call_deferred("change_scene_to_file", "res://scenes/LevelSelect.tscn")
-
-func _on_exit_pressed() -> void:
-	get_tree().quit()
