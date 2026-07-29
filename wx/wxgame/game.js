@@ -39,16 +39,16 @@ function initShare() {
 
     wx.onShareAppMessage(() => {
         return {
-            title: '守卫村庄',
-            imageUrl: 'images/logo.png',
+            title: '击退来袭的动物和强盗',
+            imageUrl: 'https://mmocgame.qpic.cn/wechatgame/GiaH4LvBe2nX4eXf6eiagEz0ichsibA4zMcCLW1xvvSVL4M2TWt8c9bOtWdticYF4OKLx/0',
             query: ''
         };
     });
 
     wx.onShareTimeline(() => {
         return {
-            title: '守卫村庄',
-            imageUrl: 'images/logo.png',
+            title: '击退来袭的动物和强盗',
+            imageUrl: 'https://mmocgame.qpic.cn/wechatgame/GiaH4LvBe2nX4eXf6eiagEz0ichsibA4zMcCLW1xvvSVL4M2TWt8c9bOtWdticYF4OKLx/0',
             query: ''
         };
     });
@@ -57,8 +57,8 @@ initShare()
 
 GameGlobal.shareGame = function() {
     wx.shareAppMessage({
-        title: '守卫村庄',
-        imageUrl: 'images/logo.png',
+        title: '击退来袭的动物和强盗',
+        imageUrl: 'https://mmocgame.qpic.cn/wechatgame/GiaH4LvBe2nX4eXf6eiagEz0ichsibA4zMcCLW1xvvSVL4M2TWt8c9bOtWdticYF4OKLx/0',
         query: '',
         success() {
             console.log('分享成功');
