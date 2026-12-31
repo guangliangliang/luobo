@@ -12,6 +12,7 @@ const VILLAGE_BLOCK_RADIUS := 92.0
 var _build_spots: Array[Dictionary] = []
 var _level_data: LevelData
 var _built_towers: Dictionary = {}
+var locked_tower_type := ""
 var _next_spot_index: int = 0
 var _preview_origin: Vector2
 var _preview_radius: float = 0.0
@@ -21,6 +22,7 @@ func setup(level_data: LevelData) -> void:
 	_level_data = level_data
 	_build_spots.clear()
 	_built_towers.clear()
+	locked_tower_type = ""
 	_next_spot_index = 0
 	_generate_build_spots()
 
@@ -54,6 +56,15 @@ func free_spot(spot_index: int) -> void:
 	if not spot.is_empty():
 		spot["occupied"] = false
 	_built_towers.erase(spot_index)
+	if GameManager.is_preparing and _built_towers.is_empty():
+		locked_tower_type = ""
+
+func build_restriction(tower_type: String) -> String:
+	if GameManager.mode == GameManager.Mode.LIMITED and _built_towers.size() >= GameManager.TOWER_LIMITS[_level_data.level_id - 1]:
+		return "已达建塔上限，可先拆塔"
+	if locked_tower_type != "" and tower_type != locked_tower_type:
+		return "本局只能建造" + GameManager.get_tower_data(locked_tower_type).tower_name
+	return ""
 
 func get_tower_at_spot(spot_index: int) -> Node2D:
 	return _built_towers.get(spot_index)
@@ -122,6 +133,8 @@ func build_tower(spot_index: int, tower_type: String) -> Node2D:
 	return build_tower_at_position(spot.position, tower_type)
 
 func build_tower_at_position(pos: Vector2, tower_type: String) -> Node2D:
+	if not build_restriction(tower_type).is_empty():
+		return null
 	var spot_index: int = get_spot_index_at_position(pos)
 	if not can_build_on_spot(spot_index):
 		return null
@@ -139,6 +152,8 @@ func build_tower_at_position(pos: Vector2, tower_type: String) -> Node2D:
 	add_child(tower)
 	tower.setup(tower_type, td)
 
+	if GameManager.mode == GameManager.Mode.SINGLE_TYPE:
+		locked_tower_type = tower_type
 	occupy_spot(spot_index, tower)
 	AudioManager.play_sfx("build")
 	tower_placed.emit(tower, spot_index)

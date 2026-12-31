@@ -22,6 +22,27 @@ const INITIAL_ATTACK_STAGGER_MAX := 0.35
 const ATTACK_TIMER_JITTER := 0.04
 const NO_TARGET_SCAN_INTERVAL_MIN := 0.12
 const NO_TARGET_SCAN_INTERVAL_MAX := 0.22
+const EVOLUTION_COST := 300
+const EVOLUTIONS := {
+	"arrow": [
+		{"id": "rapid", "name": "连弩塔", "trait": "快速连射", "color": Color("#77ffa1"),
+			"damage": 45.0, "interval": 0.4, "range": 260.0, "radius": 0.0, "speed": 620.0},
+		{"id": "sniper", "name": "狙击塔", "trait": "25% 双倍暴击", "color": Color("#ffdb68"),
+			"damage": 115.0, "interval": 1.3, "range": 360.0, "radius": 0.0, "speed": 820.0},
+	],
+	"cannon": [
+		{"id": "fire", "name": "火焰塔", "trait": "灼烧25/秒·3秒", "color": Color("#ff9650"),
+			"damage": 110.0, "interval": 1.5, "range": 240.0, "radius": 100.0, "speed": 310.0},
+		{"id": "heavy", "name": "重炮塔", "trait": "大范围爆炸", "color": Color("#ff8e9d"),
+			"damage": 150.0, "interval": 1.7, "range": 250.0, "radius": 135.0, "speed": 270.0},
+	],
+	"ice": [
+		{"id": "frost", "name": "极寒塔", "trait": "30% 冻结1秒", "color": Color("#83f7ff"),
+			"damage": 35.0, "interval": 0.8, "range": 240.0, "radius": 115.0, "speed": 420.0},
+		{"id": "storm", "name": "风暴塔", "trait": "易伤25%·3秒", "color": Color("#d8aeff"),
+			"damage": 25.0, "interval": 0.8, "range": 240.0, "radius": 135.0, "speed": 420.0},
+	],
+}
 
 static var _tower_texture_cache: Dictionary = {}
 static var _tower_visible_rect_cache: Dictionary = {}
@@ -29,6 +50,8 @@ static var _tower_visible_rect_cache: Dictionary = {}
 var tower_data: TowerData
 var tower_level: int = 1
 var tower_type: String = ""
+var evolution: Dictionary = {}
+var _preview_radius := 0.0
 var target_priority: int = TargetPriority.FIRST
 var _attack_timer: float = 0.0
 var _target: Node2D = null
@@ -119,9 +142,44 @@ func upgrade() -> void:
 		_update_attack_range()
 		queue_redraw()
 
+func can_evolve() -> bool:
+	return tower_level == 3 and evolution.is_empty()
+
+func preview_evolution(branch: int) -> TowerData:
+	var choice: Dictionary = EVOLUTIONS[tower_type][branch]
+	var data := tower_data.duplicate(true) as TowerData
+	var index := tower_level - 1
+	data.tower_name = choice.name
+	data.damage[index] = choice.damage
+	data.attack_interval[index] = choice.interval
+	data.attack_range[index] = choice.range
+	data.splash_radius[index] = choice.radius
+	data.projectile_speed = choice.speed
+	_preview_radius = choice.range
+	queue_redraw()
+	return data
+
+func evolve(branch: int) -> bool:
+	if not can_evolve() or branch < 0 or branch >= EVOLUTIONS[tower_type].size():
+		return false
+	if not GameManager.spend_gold(EVOLUTION_COST):
+		return false
+	tower_data = preview_evolution(branch)
+	_preview_radius = 0.0
+	evolution = EVOLUTIONS[tower_type][branch]
+	_total_invested += EVOLUTION_COST
+	_attack_timer = minf(_attack_timer, get_attack_interval())
+	_update_attack_range()
+	_update_upgrade_icon()
+	_sprite.self_modulate = Color.WHITE.lerp(evolution.color, 0.4)
+	AudioManager.play_sfx("upgrade")
+	return true
+
+func get_sell_value() -> int:
+	return GameManager.refund_for(_total_invested)
+
 func sell() -> void:
-	var sell_value: int = int(_total_invested * GameManager.config.tower_sell_return_rate)
-	GameManager.add_gold(sell_value, false)
+	GameManager.add_gold(get_sell_value(), false)
 	AudioManager.play_sfx("sell")
 	queue_free()
 
@@ -131,6 +189,8 @@ func _exit_tree() -> void:
 
 func show_range(show: bool) -> void:
 	_show_range = show
+	if not show:
+		_preview_radius = 0.0
 	if is_inside_tree():
 		queue_redraw()
 
@@ -166,7 +226,7 @@ func _find_target() -> void:
 		range_squared = attack_range * attack_range
 	
 	for monster in monsters:
-		if not is_instance_valid(monster) or monster.is_dead:
+		if not is_instance_valid(monster) or not monster.is_targetable():
 			continue
 		var dist_squared: float = attack_origin.distance_squared_to(monster.global_position)
 		if dist_squared > range_squared:
@@ -214,7 +274,8 @@ func _shoot() -> void:
 		tower_type,
 		get_splash_radius(),
 		get_slow_percent(),
-		get_slow_duration()
+		get_slow_duration(),
+		evolution
 	)
 	var battle: Node = _battle_root if (_battle_root and is_instance_valid(_battle_root)) else get_tree().current_scene
 	battle.add_child(projectile)
@@ -254,8 +315,8 @@ func _draw() -> void:
 		draw_circle(origin, radius, Color(range_color, 0.15))
 		draw_arc(origin, radius, 0, TAU, 96, outline, 6.0, true)
 		draw_arc(origin, radius, 0, TAU, 96, range_color, 3.0, true)
-		if can_upgrade():
-			var next_radius := tower_data.attack_range[tower_level]
+		if can_upgrade() or _preview_radius > 0.0:
+			var next_radius := tower_data.attack_range[tower_level] if can_upgrade() else _preview_radius
 			var dashes := PackedVector2Array()
 			var dash_count := 40
 			var step := TAU / dash_count
@@ -265,6 +326,12 @@ func _draw() -> void:
 			draw_multiline(dashes, outline, 6.0)
 			draw_multiline(dashes, Color("#ffdb70"), 3.0)
 	
+	if not evolution.is_empty():
+		draw_set_transform(Vector2.ZERO, 0, Vector2(1, 0.56))
+		draw_arc(Vector2.ZERO, 44, 0, TAU, 48, Color("#382016"), 8.0, true)
+		draw_arc(Vector2.ZERO, 44, 0, TAU, 48, evolution.color, 4.0, true)
+		draw_set_transform(Vector2.ZERO)
+
 	if _sprite and _sprite.visible:
 		return
 	
@@ -466,13 +533,20 @@ func _update_upgrade_icon_position() -> void:
 func _update_upgrade_icon() -> void:
 	if not _upgrade_icon:
 		return
-	var upgrade_cost: int = get_upgrade_cost()
-	var should_show := can_upgrade() and GameManager.current_gold >= upgrade_cost
-	if not should_show:
+	if not evolution.is_empty():
+		_ensure_upgrade_hint()
+		_upgrade_icon.visible = true
+		_upgrade_icon.position = Vector2(-21, 5)
+		_upgrade_label.text = evolution.name.left(2)
+		_upgrade_label.add_theme_font_size_override("font_size", 20)
+		_upgrade_label.add_theme_color_override("font_color", evolution.color)
+		return
+	var cost := get_upgrade_cost() if can_upgrade() else EVOLUTION_COST
+	if GameManager.current_gold < cost:
 		_upgrade_icon.visible = false
 		return
 	_ensure_upgrade_hint()
-	_upgrade_label.text = "↑%d" % (tower_level + 1)
+	_upgrade_label.text = "↑%d" % (tower_level + 1) if can_upgrade() else "进化"
 	_upgrade_icon.visible = true
 
 func _ensure_upgrade_hint() -> void:
@@ -492,7 +566,8 @@ func _ensure_upgrade_hint() -> void:
 	_upgrade_icon.add_child(_upgrade_label)
 
 func _on_gold_changed(_new_gold: int) -> void:
-	_update_upgrade_icon()
+	if evolution.is_empty():
+		_update_upgrade_icon()
 
 func _get_entrance_points() -> void:
 	_entrance_points.clear()

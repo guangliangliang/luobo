@@ -7,6 +7,7 @@ signal boss_spawned(boss: PathFollow2D)
 
 const MONSTER_SCENE: PackedScene = preload("res://scenes/Monster.tscn")
 const MIN_SPAWN_INTERVAL := 0.18
+const MAX_SUMMONS_PER_WAVE := 8
 
 var _spawn_queue: Array[Dictionary] = []
 var _spawn_index: int = 0
@@ -18,6 +19,7 @@ var _path_curves: Array = []
 var _path_nodes: Array[Path2D] = []
 var _level_data: LevelData
 var _all_spawned_emitted: bool = false
+var _summon_count := 0
 
 func setup(level_data: LevelData) -> void:
 	_level_data = level_data
@@ -52,6 +54,7 @@ func start_wave(wave_index: int) -> void:
 	var wave: WaveData = _level_data.waves[wave_index]
 	_is_spawning = true
 	_all_spawned_emitted = false
+	_summon_count = 0
 	_spawn_queue.clear()
 	_spawn_index = 0
 	set_process(true)
@@ -89,7 +92,7 @@ func get_current_wave() -> int:
 	return _current_wave_index
 
 func _process(delta: float) -> void:
-	if not _is_spawning:
+	if not _is_spawning or not GameManager.is_battle_active:
 		return
 	
 	if _get_remaining_spawn_count() <= 0:
@@ -121,7 +124,7 @@ func _emit_all_spawned_once() -> void:
 	_all_spawned_emitted = true
 	all_monsters_spawned.emit()
 
-func _spawn_monster(monster_type: String, path_index: int, reward_multiplier: float, is_boss: bool = false) -> void:
+func _spawn_monster(monster_type: String, path_index: int, reward_multiplier: float, is_boss: bool = false, summoner: PathFollow2D = null) -> void:
 	if path_index >= _path_nodes.size():
 		_emit_monster_count_changed()
 		return
@@ -138,12 +141,25 @@ func _spawn_monster(monster_type: String, path_index: int, reward_multiplier: fl
 	
 	follow.is_boss = is_boss
 	follow.setup(wave_monster_data, _level_data.path_points[path_index])
+	if summoner:
+		follow.progress = maxf(0.0, summoner.progress - 72.0)
+		summoner.show_summon()
+		follow.show_summon()
+	elif monster_type == "bandit_leader":
+		follow.summon_requested.connect(_on_summon_requested.bind(follow, path_index))
 	if is_boss:
 		boss_spawned.emit(follow)
 	
 	_active_monsters.append(follow)
 	follow.tree_exiting.connect(_on_monster_removed.bind(follow))
 	follow.monster_reached_end.connect(_on_monster_reached_end.bind(follow))
+
+func _on_summon_requested(leader: PathFollow2D, path_index: int) -> void:
+	if _summon_count >= MAX_SUMMONS_PER_WAVE or not _is_spawning or not GameManager.is_battle_active:
+		return
+	_summon_count += 1
+	_spawn_monster("robber", path_index, 0.0, false, leader)
+	_emit_monster_count_changed()
 
 func _on_monster_removed(monster: PathFollow2D) -> void:
 	_remove_active_monster(monster)

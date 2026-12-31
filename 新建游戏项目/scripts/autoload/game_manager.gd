@@ -5,12 +5,19 @@ signal village_health_changed(new_health: int, damage: int)
 signal game_won
 signal game_lost
 
+enum Mode { NORMAL, LIMITED, FLAWLESS, SINGLE_TYPE }
+
+const TOWER_LIMITS := [2, 3, 3, 4, 4, 5, 5, 6]
+
 var config: GameConfig
 var tower_datas: Dictionary = {}
 var monster_datas: Dictionary = {}
 var level_datas: Dictionary = {}
 
 var current_level_id: int = 1
+var mode := Mode.NORMAL
+var equipped_skills: Array[int] = [0, 1]
+var is_preparing := false
 var current_gold: int = 200
 var village_health: int = 20
 var max_village_health: int = 20
@@ -74,14 +81,25 @@ func _get_resource_paths(dir_path: String) -> Array[String]:
 	result.sort()
 	return result
 
+func mode_name(id: Mode) -> String:
+	match id:
+		Mode.LIMITED:
+			return "限建 %d 塔" % TOWER_LIMITS[current_level_id - 1]
+		Mode.FLAWLESS:
+			return "无伤守村"
+		Mode.SINGLE_TYPE:
+			return "单一塔种"
+	return "普通模式"
+
 func start_battle(level_id: int) -> void:
 	current_level_id = level_id
 	var level: LevelData = level_datas.get(level_id) as LevelData
 	if not level:
 		return
 	current_gold = level.starting_gold
-	village_health = level.village_health
-	max_village_health = level.village_health
+	is_preparing = true
+	village_health = 1 if mode == Mode.FLAWLESS else level.village_health
+	max_village_health = village_health
 	kill_count = 0
 	total_gold_earned = 0
 	_leaks_by_type.clear()
@@ -135,6 +153,8 @@ func get_level_data(id: int) -> LevelData:
 func set_result(won: bool, level_id: int, wave_number: int) -> void:
 	last_result = {
 		"won": won,
+		"mode": mode,
+		"mode_name": mode_name(mode),
 		"kill_count": kill_count,
 		"gold_earned": total_gold_earned,
 		"level_id": level_id,
@@ -164,12 +184,5 @@ func get_upgrade_cost(tower_type: String, current_level: int) -> int:
 		return 0
 	return td.upgrade_cost[current_level]
 
-func get_sell_value(tower_type: String, current_level: int) -> int:
-	var td: TowerData = get_tower_data(tower_type)
-	if not td:
-		return 0
-	var total_invested: int = td.cost
-	for i in range(1, current_level):
-		if i < td.upgrade_cost.size():
-			total_invested += td.upgrade_cost[i]
-	return int(total_invested * config.tower_sell_return_rate)
+func refund_for(invested: int) -> int:
+	return invested if is_preparing else int(invested * config.tower_sell_return_rate)

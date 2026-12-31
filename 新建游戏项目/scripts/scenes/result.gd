@@ -181,6 +181,7 @@ func _add_button_texture_background(button: Button) -> void:
 
 func _update_display() -> void:
 	var won: bool = _result_data.get("won", false)
+	var challenge: bool = _result_data.get("mode", GameManager.Mode.NORMAL) != GameManager.Mode.NORMAL
 	var show_review := not won and _result_data.has("wave_number")
 	var kills: int = _result_data.get("kill_count", 0)
 	var gold: int = _result_data.get("gold_earned", 0)
@@ -191,10 +192,12 @@ func _update_display() -> void:
 		title = _find_child_recursive(self, "ResultTitle") as Label
 	if title:
 		if won:
-			title.text = "胜利！"
+			title.text = "%s  ·  挑战成功" % _result_data.mode_name if challenge else "胜利！"
 			title.add_theme_color_override("font_color", Color(1.0, 0.9, 0.36))
 		else:
 			title.text = "第 %d / %d 波防守失败" % [_result_data.wave_number, _result_data.total_waves] if show_review else "失败"
+			if challenge:
+				title.text = "%s  ·  %s" % [_result_data.mode_name, title.text]
 			title.add_theme_color_override("font_color", Color(1.0, 0.42, 0.32))
 
 	var stats: Label = _find_child_recursive(self, "StatsLabel") as Label
@@ -213,7 +216,13 @@ func _update_display() -> void:
 		if boss_leaks > 0:
 			_defeat_summary.text += "   ·   漏过首领 %d 只" % boss_leaks
 		_defeat_summary.text += "   ·   剩余金币 %d" % gold_left
-		if boss_leaks > 0:
+		if _result_data.get("mode") == GameManager.Mode.FLAWLESS:
+			_defeat_tip.text = "无伤挑战不能漏怪，留一个技能拦住最后冲向村庄的敌人。"
+		elif _result_data.get("mode") == GameManager.Mode.SINGLE_TYPE:
+			_defeat_tip.text = "开战前可全额拆掉所有塔，换一种塔试试。三级塔可以选择进化方向。"
+		elif _result_data.get("mode") == GameManager.Mode.LIMITED:
+			_defeat_tip.text = "塔位有限，优先守住弯道和交汇处，集中金币让三级塔进化。"
+		elif boss_leaks > 0:
 			_defeat_tip.text = "首领进村扣双倍生命。让冰冻塔和箭塔覆盖同一段路。"
 		elif monster.move_speed >= 125.0:
 			var ice_cost := GameManager.get_tower_data("ice").cost
@@ -242,6 +251,7 @@ func _find_child_recursive(node: Node, name: String) -> Node:
 
 func _on_restart() -> void:
 	GameManager.current_level_id = _result_data.get("level_id", 1)
+	GameManager.mode = _result_data.get("mode", GameManager.Mode.NORMAL)
 	get_tree().call_deferred("change_scene_to_file", "res://scenes/Battle.tscn")
 
 func _on_level_select() -> void:
@@ -252,4 +262,4 @@ func _on_next() -> void:
 	var max_level: int = GameManager.level_datas.size()
 	if next_id <= max_level:
 		GameManager.current_level_id = next_id
-		get_tree().call_deferred("change_scene_to_file", "res://scenes/Battle.tscn")
+		get_tree().call_deferred("change_scene_to_file", "res://scenes/LevelPreview.tscn")

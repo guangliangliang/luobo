@@ -3,6 +3,7 @@
 signal monster_died(reward: int)
 signal monster_reached_end
 signal boss_health_changed(health: int)
+signal summon_requested
 
 const DEATH_SMOKE_SHEET: Texture2D = preload("res://assets/effects/新建文件夹/death_smoke_sheet.png")
 const WALK_FRAME_COUNT: int = 4
@@ -27,6 +28,18 @@ var current_speed: float
 var slow_timer: float = 0.0
 var slow_percent: float = 0.0
 var _slow_timers: Dictionary[float, float] = {}
+var shield_health := 0
+var _stealth_used := false
+var _stealth_timer := 0.0
+var _charge_timer := 0.0
+var _summon_timer := MonsterData.SUMMON_INTERVAL
+var _summons := 0
+var _summon_flash := 0.0
+var _burn_dps := 0.0
+var _burn_timer := 0.0
+var _burn_pending := 0.0
+var _weaken_percent := 0.0
+var _weaken_timer := 0.0
 var is_boss: bool = false
 var is_dead: bool = false
 
@@ -46,6 +59,8 @@ func setup(monster_data: MonsterData, _path_points: PackedVector2Array) -> void:
 	data = monster_data
 	max_health = data.get_boss_health() if is_boss else data.max_health
 	current_health = max_health
+	if data.monster_type == "shield_bandit":
+		shield_health = MonsterData.SHIELD_HEALTH
 	target_health = float(max_health)
 	health_animation_timer = 0.0
 	is_health_animating = false
@@ -199,25 +214,50 @@ static func _get_sheet_frame_region(sheet: Texture2D, frame_index: int) -> Rect2
 	var frame_width: float = sheet.get_width() / float(WALK_FRAME_COUNT)
 	return Rect2(frame_width * frame_index, 0, frame_width, sheet.get_height())
 
+func is_targetable() -> bool:
+	return not is_dead and _stealth_timer <= 0.0
+
 func take_damage(amount: float) -> void:
 	if is_dead:
 		return
 	var previous_health := current_health
-	current_health = maxi(0, current_health - int(amount))
+	var damage := roundi(amount * (1.0 + _weaken_percent))
+	var absorbed := mini(shield_health, damage)
+	shield_health -= absorbed
+	current_health = maxi(0, current_health - (damage - absorbed))
+	if data.monster_type == "boar" and previous_health == max_health and current_health > 0 and current_health < max_health:
+		_charge_timer = 1.2
+		_refresh_motion()
 	if is_boss:
 		if previous_health * 2 > max_health and current_health * 2 <= max_health and current_health > 0:
 			base_speed = data.move_speed * (1.0 + MonsterData.BOSS_SPEED_BONUS_PERCENT / 100.0)
-			current_speed = base_speed * (1.0 - slow_percent)
-			$MonsterSprite.modulate = Color("#ffab85")
+			_refresh_motion()
 		boss_health_changed.emit(current_health)
 	if current_health <= 0:
 		die()
+		return
 	is_health_animating = true
 	health_animation_timer = 0.0
 	damage_flash_timer = 0.1
 	queue_redraw()
 
+func apply_burn(damage_per_second: float, duration: float) -> void:
+	_burn_dps = maxf(_burn_dps, damage_per_second)
+	_burn_timer = maxf(_burn_timer, duration)
+	queue_redraw()
+
+func apply_weaken(percent: float, duration: float) -> void:
+	_weaken_percent = maxf(_weaken_percent, percent)
+	_weaken_timer = maxf(_weaken_timer, duration)
+	queue_redraw()
+
+func apply_freeze(duration: float) -> void:
+	_slow_timers[1.0] = maxf(_slow_timers.get(1.0, 0.0), duration)
+	_update_slow(0.0)
+
 func apply_slow(percent: float, duration: float) -> void:
+	if data.monster_type == "black_bear":
+		percent *= 0.5
 	_slow_timers[percent] = maxf(_slow_timers.get(percent, 0.0), duration)
 	_update_slow(0.0)
 
@@ -230,17 +270,65 @@ func _update_slow(delta: float) -> void:
 	slow_timer = _slow_timers.get(strongest, 0.0)
 	if strongest != slow_percent:
 		slow_percent = strongest
-		current_speed = base_speed * (1.0 - slow_percent)
-		queue_redraw()
+		_refresh_motion()
 	if strongest == 0.0:
 		_slow_timers.clear()
 
+func _refresh_motion() -> void:
+	# 野猪冲锋和首领半血加速只取更快的一种。
+	var speed := maxf(base_speed, data.move_speed * 1.2) if _charge_timer > 0.0 else base_speed
+	current_speed = speed * (1.0 - slow_percent)
+	var sprite: AnimatedSprite2D = $MonsterSprite
+	if slow_percent == 1.0:
+		sprite.speed_scale = 0.0
+		sprite.modulate = Color("#75e2ff")
+	else:
+		sprite.speed_scale = speed / data.move_speed
+		sprite.modulate = Color("#ffab85") if speed > data.move_speed else Color.WHITE
+	queue_redraw()
+
+func show_summon() -> void:
+	_summon_flash = 0.45
+	queue_redraw()
+
 func _process(delta: float) -> void:
-	if is_dead:
+	if is_dead or not GameManager.is_battle_active:
 		return
 
+	if _burn_timer > 0.0:
+		_burn_pending += _burn_dps * minf(delta, _burn_timer)
+		_burn_timer -= delta
+		if _burn_pending >= _burn_dps * 0.5 or _burn_timer <= 0.0:
+			var tick := roundi(_burn_pending)
+			_burn_pending -= tick
+			if tick > 0:
+				take_damage(tick)
+				if is_dead:
+					return
+		if _burn_timer <= 0.0:
+			_burn_dps = 0.0
+			_burn_pending = 0.0
+			queue_redraw()
+	if _weaken_timer > 0.0:
+		_weaken_timer -= delta
+		if _weaken_timer <= 0.0:
+			_weaken_percent = 0.0
+			queue_redraw()
+
+	var moving_delta := maxf(0.0, delta - slow_timer) if slow_percent == 1.0 else delta
 	if slow_timer > 0:
 		_update_slow(delta)
+	if _charge_timer > 0.0:
+		_charge_timer -= delta
+		if _charge_timer <= 0.0:
+			_refresh_motion()
+	if _stealth_timer > 0.0:
+		_stealth_timer -= delta
+		if _stealth_timer <= 0.0:
+			modulate.a = 1.0
+	if _summon_flash > 0.0:
+		_summon_flash -= delta
+		queue_redraw()
 
 	_update_health_animation(delta)
 	
@@ -251,10 +339,20 @@ func _process(delta: float) -> void:
 	if health_pct < 0.3:
 		queue_redraw()
 
-	progress += current_speed * delta
+	progress += current_speed * moving_delta
 
 	if progress_ratio >= 1.0:
 		_reached_end()
+	elif data.monster_type == "thief" and not _stealth_used and progress_ratio >= 0.35:
+		_stealth_used = true
+		_stealth_timer = 0.85
+		modulate.a = 0.3
+	elif data.monster_type == "bandit_leader" and _summons < MonsterData.SUMMON_LIMIT and progress_ratio < 0.8:
+		_summon_timer -= moving_delta
+		if _summon_timer <= 0.0:
+			_summons += 1
+			_summon_timer += MonsterData.SUMMON_INTERVAL
+			summon_requested.emit()
 
 func _reached_end() -> void:
 	if is_dead:
@@ -278,7 +376,7 @@ func die() -> void:
 	GameManager.on_monster_killed(data.reward)
 	monster_died.emit(data.reward)
 	_spawn_death_smoke()
-	if SHOW_GOLD_POPUPS:
+	if SHOW_GOLD_POPUPS and data.reward > 0:
 		_spawn_gold_popup(data.reward)
 	queue_free()
 
@@ -376,6 +474,37 @@ func _draw() -> void:
 
 	var bar_x = -bar_width / 2.0
 	var bar_rect = Rect2(bar_x, bar_y, bar_width, bar_height)
+
+	if shield_health > 0 or (data.monster_type == "black_bear" and slow_percent > 0.0 and slow_percent < 1.0):
+		var badge := Vector2(bar_x - 7.0, bar_y + 2.0)
+		var shield := PackedVector2Array([
+			badge + Vector2(-6, -5), badge + Vector2(0, -7), badge + Vector2(6, -5),
+			badge + Vector2(5, 3), badge + Vector2(0, 8), badge + Vector2(-5, 3),
+		])
+		draw_colored_polygon(shield, Color("#25679c") if shield_health > 0 else Color("#3dc7cd"))
+		shield.append(shield[0])
+		draw_polyline(shield, Color("#e2fbff"), 1.7, true)
+		if shield_health > 0:
+			draw_rect(Rect2(bar_x, bar_y - 5, bar_width, 4), Color("#143459"))
+			draw_rect(Rect2(bar_x, bar_y - 5, bar_width * shield_health / MonsterData.SHIELD_HEALTH, 4), Color("#68deff"))
+	if _charge_timer > 0.0 and slow_percent < 1.0:
+		for x: float in [bar_x - 14.0, bar_x - 7.0]:
+			var chevron := PackedVector2Array([Vector2(x, bar_y - 2), Vector2(x + 4, bar_y + 3), Vector2(x, bar_y + 8)])
+			draw_polyline(chevron, Color("#a33412"), 5.0, true)
+			draw_polyline(chevron, Color("#ffdd75"), 2.5, true)
+	if _summon_flash > 0.0:
+		var pulse := _summon_flash / 0.45
+		draw_arc(VISUAL_OFFSET, 44.0 - 16.0 * pulse, 0, TAU, 32, Color(1.0, 0.77, 0.22, pulse), 4.0, true)
+	if _weaken_timer > 0.0:
+		var mark := Vector2(-bar_x + 7, bar_y + 3)
+		draw_circle(mark, 6.5, Color("#6c195f"))
+		draw_line(mark - Vector2(3, 3), mark + Vector2(3, 3), Color("#ffbdea"), 2.0, true)
+		draw_line(mark - Vector2(3, -3), mark + Vector2(3, -3), Color("#ffbdea"), 2.0, true)
+	if _burn_timer > 0.0:
+		var ember := Vector2(-bar_x + 5, bar_y + 19)
+		draw_colored_polygon(PackedVector2Array([ember + Vector2(-5, 0), ember + Vector2(1, -11), ember + Vector2(5, 0)]), Color("#fc5820"))
+		draw_circle(ember, 5.0, Color("#fc5820"))
+		draw_circle(ember, 3.0, Color("#ffe779"))
 
 	if is_boss:
 		var crown := PackedVector2Array([

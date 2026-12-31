@@ -32,6 +32,8 @@ var _tower_type: String
 var _splash_radius: float
 var _slow_percent: float
 var _slow_duration: float
+var _branch := ""
+var _critical := false
 var _is_active: bool = true
 var _sprite: Sprite2D = null
 var _spawner: Node = null
@@ -42,7 +44,7 @@ static func prewarm_projectile_assets() -> void:
 	for tower_type: String in HIT_EFFECT_TEXTURES:
 		_get_effect_frames(tower_type)
 
-func setup(start: Vector2, target: Node2D, damage: float, speed: float, tower_type: String, splash_radius: float = 0.0, slow_percent: float = 0.0, slow_duration: float = 0.0) -> void:
+func setup(start: Vector2, target: Node2D, damage: float, speed: float, tower_type: String, splash_radius: float = 0.0, slow_percent: float = 0.0, slow_duration: float = 0.0, evolution: Dictionary = {}) -> void:
 	global_position = start
 	_target = target
 	_impact_position = target.global_position
@@ -53,6 +55,15 @@ func setup(start: Vector2, target: Node2D, damage: float, speed: float, tower_ty
 	_slow_percent = slow_percent
 	_slow_duration = slow_duration
 	_setup_sprite()
+	if not evolution.is_empty():
+		_branch = evolution.id
+		_sprite.self_modulate = evolution.color
+		_critical = _branch == "sniper" and randf() < 0.25
+		if _critical:
+			_damage *= 2.0
+			_sprite.scale *= 1.7
+		elif _branch == "heavy":
+			_sprite.scale *= 1.35
 
 func _ready() -> void:
 	_spawner = _find_spawner()
@@ -100,17 +111,39 @@ func _hit() -> void:
 					if is_instance_valid(monster) and not monster.is_dead:
 						if monster.global_position.distance_squared_to(_impact_position) <= splash_radius_squared:
 							monster.apply_slow(_slow_percent, _slow_duration)
+							if _branch == "frost" and randf() < 0.3:
+								monster.apply_freeze(1.0)
+							elif _branch == "storm":
+								monster.apply_weaken(0.25, _slow_duration)
 	elif _splash_radius > 0:
 		if spawner:
 			for monster in spawner.get_all_monsters():
 				if is_instance_valid(monster) and not monster.is_dead:
 					if monster.global_position.distance_squared_to(_impact_position) <= splash_radius_squared:
 						monster.take_damage(_damage)
+						if _branch == "fire" and not monster.is_dead:
+							monster.apply_burn(25.0, 3.0)
 						if _slow_percent > 0 and not monster.is_dead:
 							monster.apply_slow(_slow_percent, _slow_duration)
 	else:
 		if _target and is_instance_valid(_target) and not _target.is_dead:
 			_target.take_damage(_damage)
+			if _critical:
+				var alert := Label.new()
+				alert.text = "暴击"
+				alert.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				alert.add_theme_font_size_override("font_size", 24)
+				alert.add_theme_constant_override("outline_size", 4)
+				alert.add_theme_color_override("font_outline_color", Color("#511e10"))
+				alert.add_theme_color_override("font_color", Color("#ffe064"))
+				alert.position = _impact_position + Vector2(-24, -60)
+				alert.z_index = 15
+				alert.process_mode = Node.PROCESS_MODE_PAUSABLE
+				get_parent().add_child(alert)
+				var popup := alert.create_tween()
+				popup.tween_property(alert, "position:y", alert.position.y - 35.0, 0.5)
+				popup.parallel().tween_property(alert, "modulate:a", 0.0, 0.25).set_delay(0.25)
+				popup.tween_callback(alert.queue_free)
 			if _slow_percent > 0 and not _target.is_dead:
 				_target.apply_slow(_slow_percent, _slow_duration)
 	
@@ -176,6 +209,9 @@ func _spawn_hit_effect() -> void:
 	effect.animation = "hit"
 	effect.global_position = _impact_position + HIT_EFFECT_OFFSET
 	effect.scale = Vector2.ONE * _get_hit_effect_scale()
+	if not _branch.is_empty():
+		effect.self_modulate = _sprite.self_modulate
+		effect.scale *= 1.5 if _branch == "heavy" else 1.2
 	effect.z_index = 5
 	var root: Node = get_tree().current_scene
 	if root:

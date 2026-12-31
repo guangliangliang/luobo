@@ -531,11 +531,11 @@ func _tower_name(tower_type: String) -> String:
 func _tower_description(data: TowerData) -> String:
 	match data.tower_type:
 		"arrow":
-			return "单体输出稳定，建造便宜，适合在前期快速补足防线。升级后射程和伤害都会提升。"
+			return "单体输出稳定。三级后可进化为快速连射的连弩塔，或远程暴击的狙击塔。"
 		"cannon":
-			return "高伤害并带范围溅射，适合放在怪物密集转弯处，对成群敌人效果最好。"
+			return "炮弹能同时命中多个敌人。三级后可进化为持续灼烧的火焰塔，或大范围爆炸的重炮塔。"
 		"ice":
-			return "伤害较低，但可以减速敌人，适合配合箭塔和炮塔延长输出时间。"
+			return "减速一片区域内的敌人。三级后可进化为能冻结敌人的极寒塔，或让敌人受到更多伤害的风暴塔。"
 		_:
 			return "可建造防御单位。"
 
@@ -546,27 +546,20 @@ func _monster_name(monster_type: String) -> String:
 	return monster_type
 
 func _monster_description(data: MonsterData) -> String:
+	var ability := data.ability_text()
+	if not ability.is_empty():
+		return ability
 	match data.monster_type:
 		"wild_wolf":
 			return "速度较快、生命较低，常以数量压迫防线，适合用箭塔快速清理。"
-		"thief":
-			return "移动速度最快，生命值低，容易钻过火力空档，适合用冰冻塔减速。"
 		"robber":
 			return "轻装人形敌人，速度快于普通山贼，适合穿插在兽群后制造压力。"
-		"boar":
-			return "冲锋型野兽，生命和速度都较均衡，容易顶住前期火力。"
 		"mountain_bandit":
 			return "山路强袭单位，生命比劫匪更高，适合作为中段主力。"
-		"shield_bandit":
-			return "重甲单位，速度慢但抗打，适合用炮塔和升级箭塔持续压制。"
 		"brown_bear":
 			return "重型野兽，生命高、速度偏慢，能拖住防线输出节奏。"
-		"black_bear":
-			return "更耐打的重型野兽，适合在后期和快速单位混合出场。"
 		"tiger":
 			return "精英野兽，速度快且生命不低，需要减速和集中火力处理。"
-		"bandit_leader":
-			return "首领单位，生命很高，会带着山贼和盾牌强盗一起冲击防线。"
 		_:
 			return "敌方单位，会沿道路向村庄前进。"
 

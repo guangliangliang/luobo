@@ -3,6 +3,11 @@ extends Control
 const MENU_BG: Texture2D = preload("res://assets/ui/menu/menu_bg_village.png")
 const BACK_BUTTON_TEXTURE: Texture2D = preload("res://assets/ui/icons/icon_back_turn.svg")
 const ICON_PLAY: Texture2D = preload("res://assets/ui/icons/icon_play.svg")
+const SKILL_BAR := preload("res://scripts/ui/skill_bar.gd")
+const SKILLS := preload("res://scripts/battle/village_skills.gd")
+const SKILL_EFFECTS := ["范围箭雨", "全场冻结", "村民拦路"]
+const SKILL_DURATIONS := [SKILLS.ARROW_DURATION, SKILLS.ICE_DURATION, SKILLS.GUARD_DURATION]
+const TOWER := preload("res://scripts/towers/tower_base.gd")
 const BUTTON_NORMAL: Texture2D = preload("res://assets/ui/buttons/button_menu_normal_cropped.png")
 const BUTTON_HOVER: Texture2D = preload("res://assets/ui/buttons/button_menu_hover_cropped.png")
 const BUTTON_PRESSED: Texture2D = preload("res://assets/ui/buttons/button_menu_pressed_cropped.png")
@@ -14,6 +19,12 @@ const BACK_BUTTON_MARGIN: float = 22.0
 const DRAG_THRESHOLD: float = 8.0
 
 var _level_data: LevelData
+var _loadout: Array[int]
+var _skill_buttons: Array[Button] = []
+var _skill_count: Label
+var _start_btn: Button
+var _rule: Label
+var _stats: Label
 var _enemy_scroll: ScrollContainer
 var _dragging_enemy_scroll: bool = false
 var _enemy_drag_start_y: float = 0.0
@@ -26,6 +37,8 @@ func _ready() -> void:
 	if not _level_data:
 		get_tree().call_deferred("change_scene_to_file", "res://scenes/LevelSelect.tscn")
 		return
+	GameManager.mode = GameManager.Mode.NORMAL
+	_loadout = GameManager.equipped_skills.duplicate()
 	_setup_ui()
 
 func _setup_ui() -> void:
@@ -54,28 +67,29 @@ func _setup_ui() -> void:
 	root.add_theme_constant_override("separation", 12)
 	add_child(root)
 
-	var header: VBoxContainer = VBoxContainer.new()
+	var header := HBoxContainer.new()
 	header.alignment = BoxContainer.ALIGNMENT_CENTER
-	header.add_theme_constant_override("separation", 2)
+	header.add_theme_constant_override("separation", 12)
 	root.add_child(header)
 
 	var title: Label = Label.new()
 	title.text = "第%d关  %s" % [_level_data.level_id, _level_data.level_name]
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 34)
+	title.custom_minimum_size.x = 370
+	title.add_theme_font_size_override("font_size", 32)
 	title.add_theme_color_override("font_color", Color(1.0, 0.90, 0.46))
 	title.add_theme_color_override("font_outline_color", Color(0.24, 0.08, 0.02))
 	title.add_theme_constant_override("outline_size", 5)
 	header.add_child(title)
 
-	var subtitle: Label = Label.new()
-	subtitle.text = "作战准备"
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_font_size_override("font_size", 20)
-	subtitle.add_theme_color_override("font_color", Color(0.93, 0.82, 0.62))
-	subtitle.add_theme_color_override("font_outline_color", Color(0.12, 0.06, 0.02))
-	subtitle.add_theme_constant_override("outline_size", 3)
-	header.add_child(subtitle)
+	var mode_group := ButtonGroup.new()
+	for mode in GameManager.Mode.values():
+		var button := _choice_button(Vector2(154, 64))
+		button.text = GameManager.mode_name(mode)
+		button.button_group = mode_group
+		button.button_pressed = mode == GameManager.mode
+		button.pressed.connect(_select_mode.bind(mode))
+		header.add_child(button)
 
 	var content: HBoxContainer = HBoxContainer.new()
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -97,18 +111,96 @@ func _setup_ui() -> void:
 
 	var footer: HBoxContainer = HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_CENTER
-	footer.add_theme_constant_override("separation", 22)
+	footer.add_theme_constant_override("separation", 12)
 	root.add_child(footer)
 
-	var start_btn: Button = Button.new()
-	start_btn.text = "进入布阵"
-	start_btn.custom_minimum_size = Vector2(260, 76)
-	_apply_menu_button_style(start_btn, 24)
-	_apply_button_icon(start_btn, ICON_PLAY)
-	start_btn.pressed.connect(_on_start_pressed)
-	footer.add_child(start_btn)
+	_skill_count = Label.new()
+	_skill_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_skill_count.custom_minimum_size.x = 130
+	_skill_count.add_theme_font_size_override("font_size", 21)
+	_skill_count.add_theme_color_override("font_color", Color("#ffe69b"))
+	_skill_count.add_theme_color_override("font_outline_color", Color("#301a10"))
+	_skill_count.add_theme_constant_override("outline_size", 6)
+	footer.add_child(_skill_count)
+	for id in SKILL_BAR.SKILL_NAMES.size():
+		var button := _choice_button(Vector2(246, 92))
+		button.draw.connect(_draw_skill.bind(button, id))
+		button.pressed.connect(_toggle_skill.bind(id))
+		footer.add_child(button)
+		_skill_buttons.append(button)
+
+	_start_btn = Button.new()
+	_start_btn.text = "进入布阵"
+	_start_btn.custom_minimum_size = Vector2(249, 82)
+	_start_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_apply_menu_button_style(_start_btn, 24)
+	_apply_button_icon(_start_btn, ICON_PLAY)
+	_start_btn.pressed.connect(_on_start_pressed)
+	footer.add_child(_start_btn)
+	_refresh_skills()
+	_select_mode(GameManager.mode)
 
 	add_child(_create_back_icon_button("返回关卡"))
+
+func _choice_button(min_size: Vector2) -> Button:
+	var button := Button.new()
+	button.custom_minimum_size = min_size
+	button.focus_mode = Control.FOCUS_NONE
+	button.toggle_mode = true
+	button.add_theme_font_size_override("font_size", 22)
+	button.add_theme_color_override("font_color", Color("#f1ddbb"))
+	button.add_theme_color_override("font_pressed_color", Color("#ffe38e"))
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		var selected: bool = state == "pressed" or state == "hover_pressed"
+		var style := _create_panel_stylebox()
+		style.bg_color = Color("#5d3514f8") if selected else Color("#24190ff2")
+		style.border_color = Color("#ffcd57") if selected or state == "hover" else Color("#aa7138")
+		style.set_border_width_all(3 if selected else 2)
+		style.set_corner_radius_all(12)
+		button.add_theme_stylebox_override(state, style)
+	return button
+
+func _select_mode(mode: GameManager.Mode) -> void:
+	GameManager.mode = mode
+	var health := _level_data.village_health
+	match mode:
+		GameManager.Mode.NORMAL:
+			_rule.text = "首波前拆塔全额返还，三级塔可进化"
+		GameManager.Mode.LIMITED:
+			_rule.text = "挑战目标   同时在场的塔不超过 %d 座" % GameManager.TOWER_LIMITS[_level_data.level_id - 1]
+		GameManager.Mode.FLAWLESS:
+			health = 1
+			_rule.text = "挑战目标   守住全部波次，不能漏过任何敌人"
+		GameManager.Mode.SINGLE_TYPE:
+			_rule.text = "挑战目标   只用一种塔，开战后锁定塔种"
+	_stats.text = "初始金币 %d    村庄生命 %d    波次 %d" % [_level_data.starting_gold, health, _level_data.waves.size()]
+
+func _draw_skill(button: Button, id: int) -> void:
+	var font := button.get_theme_font("font")
+	var selected := button.button_pressed
+	SKILL_BAR.draw_icon(button, id, Vector2(36, 46), 25)
+	button.draw_string(font, Vector2(72, 39), SKILL_BAR.SKILL_NAMES[id], HORIZONTAL_ALIGNMENT_LEFT, -1, 23, Color("#ffdf84") if selected else Color("#eadbbe"))
+	var description := "%s%d秒 冷却%d秒" % [SKILL_EFFECTS[id], SKILL_DURATIONS[id], SKILL_BAR.COOLDOWNS[id]]
+	button.draw_string(font, Vector2(72, 69), description, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#f1dab7"))
+	if selected:
+		button.draw_circle(Vector2(222, 23), 13, Color("#ffe086"), true, -1, true)
+		button.draw_polyline(PackedVector2Array([Vector2(215, 23), Vector2(220, 28), Vector2(229, 17)]), Color("#482b14"), 3, true)
+
+func _toggle_skill(id: int) -> void:
+	if _loadout.has(id):
+		_loadout.erase(id)
+	else:
+		if _loadout.size() == 2:
+			_loadout.pop_front()
+		_loadout.append(id)
+	_refresh_skills()
+
+func _refresh_skills() -> void:
+	for id in _skill_buttons.size():
+		_skill_buttons[id].set_pressed_no_signal(_loadout.has(id))
+	_start_btn.disabled = _loadout.size() != 2
+	_skill_count.text = "出战技能\n再选 %d 个" % (2 - _loadout.size()) if _start_btn.disabled else "出战技能\n已选 2 / 2"
+	_start_btn.modulate = Color(0.58, 0.58, 0.58) if _start_btn.disabled else Color.WHITE
 
 func _create_back_icon_button(tooltip: String) -> Button:
 	var button: Button = Button.new()
@@ -209,6 +301,10 @@ func _create_tower_row(tower_type: String, tower_data: TowerData) -> Control:
 	info.add_child(name_label)
 	info.add_child(_create_stat_label("费用 %d" % tower_data.cost))
 	info.add_child(_create_stat_label(_tower_role(tower_type)))
+	var branches: Array = TOWER.EVOLUTIONS[tower_type]
+	var evolution := _create_stat_label("→ %s / %s" % [branches[0].name, branches[1].name])
+	evolution.add_theme_color_override("font_color", Color("#ffcf72"))
+	info.add_child(evolution)
 	info.add_child(_create_stat_label("伤害 %.0f  范围 %.0f" % [tower_data.damage[0], tower_data.attack_range[0]]))
 	return row
 
@@ -277,7 +373,13 @@ func _create_enemy_row(monster_type: String, monster_data: MonsterData) -> Contr
 	if is_boss:
 		var penalty := GameManager.config.monster_reach_penalty * MonsterData.BOSS_DAMAGE_MULTIPLIER
 		info.add_child(_create_stat_label("半血加速  村庄-%d" % penalty))
-	else:
+	var ability_text := monster_data.ability_text()
+	if not ability_text.is_empty():
+		var ability := _create_stat_label(ability_text)
+		ability.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ability.add_theme_color_override("font_color", Color("#ffcf72"))
+		info.add_child(ability)
+	elif not is_boss:
 		info.add_child(_create_stat_label(_enemy_trait(monster_data)))
 	return row
 
@@ -297,14 +399,15 @@ func _fill_map_panel(panel: PanelContainer) -> void:
 	preview.resized.connect(_redraw_map_preview.bind(preview))
 	_redraw_map_preview(preview)
 
-	var stats: Label = Label.new()
-	stats.text = "初始金币 %d    村庄生命 %d    波次 %d" % [_level_data.starting_gold, _level_data.village_health, _level_data.waves.size()]
-	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	stats.add_theme_font_size_override("font_size", 20)
-	stats.add_theme_color_override("font_color", Color(0.95, 0.86, 0.64))
-	stats.add_theme_color_override("font_outline_color", Color(0.08, 0.04, 0.02))
-	stats.add_theme_constant_override("outline_size", 3)
-	vbox.add_child(stats)
+	_stats = _create_stat_label("")
+	_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_stats.add_theme_font_size_override("font_size", 20)
+	vbox.add_child(_stats)
+	_rule = _create_stat_label("")
+	_rule.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rule.add_theme_font_size_override("font_size", 20)
+	_rule.add_theme_color_override("font_color", Color("#ffda73"))
+	vbox.add_child(_rule)
 
 func _redraw_map_preview(preview: Control) -> void:
 	for child: Node in preview.get_children():
@@ -644,4 +747,5 @@ func _on_back_pressed() -> void:
 	get_tree().call_deferred("change_scene_to_file", "res://scenes/LevelSelect.tscn")
 
 func _on_start_pressed() -> void:
+	GameManager.equipped_skills = _loadout.duplicate()
 	get_tree().call_deferred("change_scene_to_file", "res://scenes/Battle.tscn")

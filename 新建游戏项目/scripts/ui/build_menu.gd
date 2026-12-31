@@ -16,6 +16,7 @@ var _title: Label
 var _confirm: Button
 var _selected_type: String
 var _in_range: bool
+var build_manager: Node
 
 func _ready() -> void:
 	_setup_ui()
@@ -205,8 +206,11 @@ func set_coverage(in_range: bool) -> void:
 func refresh_button_states() -> void:
 	var selected: TowerData = GameManager.get_tower_data(_selected_type)
 	_title.text = "%s  ·  射程 %d" % [selected.tower_name, selected.attack_range[0]]
-	_confirm.disabled = not _in_range or GameManager.current_gold < selected.cost
-	if not _in_range:
+	var restriction: String = build_manager.build_restriction(_selected_type)
+	_confirm.disabled = not restriction.is_empty() or not _in_range or GameManager.current_gold < selected.cost
+	if not restriction.is_empty():
+		_confirm.text = restriction
+	elif not _in_range:
 		_confirm.text = "射程不足，不能覆盖道路"
 	elif GameManager.current_gold < selected.cost:
 		_confirm.text = "金币不足"
@@ -344,13 +348,17 @@ func _add_close_icon(button: Button) -> void:
 
 func show_at(pos: Vector2) -> void:
 	position_at(pos)
-	_select_tower("arrow")
+	for type: String in _buttons:
+		var locked: bool = build_manager.locked_tower_type != "" and build_manager.locked_tower_type != type
+		_buttons[type].disabled = locked
+		_buttons[type].modulate = Color(0.45, 0.45, 0.45) if locked else Color.WHITE
+	_select_tower("arrow" if build_manager.locked_tower_type == "" else build_manager.locked_tower_type)
 	visible = true
 
 func position_at(pos: Vector2) -> void:
 	var screen_size: Vector2 = get_viewport_rect().size
 	position.x = pos.x + 220 if pos.x < screen_size.x * 0.5 else pos.x - 220 - MENU_SIZE.x
-	position.y = clampf(pos.y - MENU_SIZE.y * 0.5, 100.0, screen_size.y - MENU_SIZE.y - 10)
+	position.y = clampf(pos.y - MENU_SIZE.y * 0.5, 100.0, screen_size.y - MENU_SIZE.y - 112)
 
 func hide_menu() -> void:
 	visible = false

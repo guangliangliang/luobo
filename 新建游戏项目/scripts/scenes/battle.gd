@@ -12,6 +12,8 @@ const WAVE_MANAGER_SCRIPT: GDScript = preload("res://scripts/battle/wave_manager
 const BUILD_MANAGER_SCRIPT: GDScript = preload("res://scripts/battle/build_manager.gd")
 const BATTLE_MANAGER_SCRIPT: GDScript = preload("res://scripts/battle/battle_manager.gd")
 const HUD_SCRIPT: GDScript = preload("res://scripts/ui/hud.gd")
+const SKILL_BAR_SCRIPT := preload("res://scripts/ui/skill_bar.gd")
+const VILLAGE_SKILLS_SCRIPT := preload("res://scripts/battle/village_skills.gd")
 const BUILD_MENU_SCRIPT: GDScript = preload("res://scripts/ui/build_menu.gd")
 const TOWER_MENU_SCRIPT: GDScript = preload("res://scripts/ui/tower_menu.gd")
 const SETTINGS_DIALOG_SCRIPT: GDScript = preload("res://scripts/ui/settings_dialog.gd")
@@ -29,6 +31,8 @@ var _wave_mgr: Node
 var _build_mgr: Node
 var _battle_mgr: Node
 var _hud: Control
+var _skills: Node2D
+var _challenge_label: Label
 var _build_menu: Control
 var _tower_menu: Control
 var _settings_dialog: Control
@@ -45,7 +49,6 @@ var _build_spot_sprites: Dictionary = {}
 var _selected_tower: Node2D = null
 var _is_paused: bool = false
 var _is_fast_speed: bool = false
-var _game_started: bool = false
 var _level_info_dialog: Control
 var _confirm_exit_level_dialog: Control
 var _suppress_tower_menu_gold_update: bool = false
@@ -72,6 +75,8 @@ func _exit_tree() -> void:
 func _get_level_monster_types() -> Array:
 	var monster_types: Array = []
 	for wave: WaveData in _level_data.waves:
+		if wave.monster_type == "bandit_leader" and not monster_types.has("robber"):
+			monster_types.append("robber")
 		if not wave.monster_type.is_empty() and not monster_types.has(wave.monster_type):
 			monster_types.append(wave.monster_type)
 		if not wave.support_monster_type.is_empty() and not monster_types.has(wave.support_monster_type):
@@ -103,6 +108,8 @@ func _draw_background() -> void:
 	_fit_battle_view()
 
 func _fit_battle_view() -> void:
+	if not is_inside_tree():
+		return
 	$Camera2D.force_update_scroll()
 	var ratio := get_viewport_rect().size / _background.texture.get_size()
 	_background.scale = Vector2.ONE * maxf(ratio.x, ratio.y)
@@ -172,6 +179,16 @@ func _create_village_health_marker() -> void:
 	box.add_theme_constant_override("separation", 2)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_child(box)
+
+	if GameManager.mode != GameManager.Mode.NORMAL:
+		marker.position.y -= 26
+		_challenge_label = Label.new()
+		_challenge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_challenge_label.add_theme_font_size_override("font_size", 18)
+		_challenge_label.add_theme_color_override("font_color", Color("#ffda68"))
+		_challenge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(_challenge_label)
+		_update_challenge()
 
 	var row: HBoxContainer = HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -357,10 +374,20 @@ func _create_ui() -> void:
 	_hud.name = "HUD"
 	_hud.set_script(HUD_SCRIPT)
 	canvas.add_child(_hud)
+	var bar := SKILL_BAR_SCRIPT.new()
+	bar.name = "SkillBar"
+	canvas.add_child(bar)
+	_skills = VILLAGE_SKILLS_SCRIPT.new()
+	_skills.name = "VillageSkills"
+	_skills.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(_skills)
+	_skills.setup(_spawner, bar, _level_data)
+	_skills.targeting_started.connect(_close_context_menus)
 	
 	_build_menu = Control.new()
 	_build_menu.name = "BuildMenu"
 	_build_menu.set_script(BUILD_MENU_SCRIPT)
+	_build_menu.build_manager = _build_mgr
 	canvas.add_child(_build_menu)
 	_build_menu.visible = false
 	
@@ -468,6 +495,8 @@ func _on_continue() -> void:
 
 func _toggle_pause() -> void:
 	_is_paused = !_is_paused
+	if _is_paused:
+		_skills.cancel_targeting()
 	get_tree().paused = _is_paused
 	_hud.update_pause_button(_is_paused)
 
@@ -509,7 +538,10 @@ func _on_wave_tick() -> void:
 		_hud.update_wave_countdown(_seconds_left, EARLY_WAVE_GOLD)
 
 func _on_wave_started(_wave_index: int) -> void:
-	_game_started = true
+	GameManager.is_preparing = false
+	_skills.set_wave_active(true)
+	if _tower_menu.visible:
+		_tower_menu.refresh_info()
 	_wave_timer.stop()
 	_seconds_left = 0
 	_incoming_paths.clear()
@@ -518,6 +550,7 @@ func _on_wave_started(_wave_index: int) -> void:
 	_update_hud()
 
 func _on_wave_completed(_wave_index: int) -> void:
+	_skills.set_wave_active(false)
 	_show_wave_preview()
 
 func _on_start_wave_pressed() -> void:
@@ -589,8 +622,11 @@ func _on_village_health_changed(new_health: int, damage: int) -> void:
 	if _hud:
 		_hud.update_health(new_health)
 	_update_village_health_marker()
-	if _game_started and damage > 0:
+	if not GameManager.is_preparing and damage > 0:
 		_on_monster_reach_end(damage)
+	if new_health == 0:
+		_skills.set_wave_active(false)
+		_close_context_menus()
 
 func _on_tower_placed(_tower: Node2D, _spot_index: int) -> void:
 	_refresh_build_spot_markers()
@@ -613,15 +649,17 @@ func _update_hud() -> void:
 		_hud.update_monster_count(_spawner.get_active_count())
 
 func _input(event: InputEvent) -> void:
-	var click_pos: Vector2 = Vector2.ZERO
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		click_pos = (event as InputEventMouseButton).position
-	elif event is InputEventScreenTouch and event.pressed:
-		click_pos = (event as InputEventScreenTouch).position
-	else:
+	if not GameManager.is_battle_active or _is_blocking_dialog_open():
 		return
-
-	if _is_blocking_dialog_open():
+	if not (event is InputEventMouse or event is InputEventScreenTouch or event is InputEventScreenDrag):
+		return
+	var click_pos: Vector2 = event.position
+	var map_pos := get_canvas_transform().affine_inverse() * click_pos
+	if not _hud.sign_panel.get_global_rect().has_point(click_pos) and not _is_paused:
+		if _skills.handle_input(event, map_pos):
+			return
+	if not ((event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed)
+			or (event is InputEventScreenTouch and event.pressed)):
 		return
 
 	if _build_menu and _build_menu.visible:
@@ -640,7 +678,6 @@ func _input(event: InputEvent) -> void:
 	
 	if _hud.sign_panel.get_global_rect().has_point(click_pos):
 		return
-	var map_pos := get_canvas_transform().affine_inverse() * click_pos
 	for tower: Node2D in _build_mgr.get_built_towers():
 		if is_instance_valid(tower) and tower.is_click_in_area(map_pos):
 			_hide_tower_range()
@@ -671,9 +708,19 @@ func _hide_tower_range() -> void:
 		_selected_tower.show_range(false)
 	_selected_tower = null
 
+func _update_challenge() -> void:
+	if not _challenge_label:
+		return
+	_challenge_label.text = GameManager.mode_name(GameManager.mode)
+	if GameManager.mode == GameManager.Mode.LIMITED:
+		_challenge_label.text = "塔位  %d / %d" % [_build_mgr.get_built_towers().size(), GameManager.TOWER_LIMITS[_level_data.level_id - 1]]
+	elif _build_mgr.locked_tower_type != "":
+		_challenge_label.text = "仅限" + GameManager.get_tower_data(_build_mgr.locked_tower_type).tower_name
+
 func _refresh_build_spot_markers() -> void:
 	if _build_mgr == null:
 		return
+	_update_challenge()
 	for spot: Dictionary in _build_mgr.get_build_spots():
 		var spot_index: int = int(spot.index)
 		if _build_spot_sprites.has(spot_index):
