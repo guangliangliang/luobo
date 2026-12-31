@@ -119,7 +119,7 @@ func upgrade() -> void:
 
 func sell() -> void:
 	var sell_value: int = int(_total_invested * GameManager.config.tower_sell_return_rate)
-	GameManager.add_gold(sell_value)
+	GameManager.add_gold(sell_value, false)
 	AudioManager.play_sfx("sell")
 	queue_free()
 
@@ -195,7 +195,7 @@ func _shoot() -> void:
 		return
 	
 	var projectile_start: Vector2 = _get_projectile_start_position()
-	_aim_sprite_from_position(_target.global_position, _get_cannon_rotation_origin_global_position())
+	_aim_sprite_from_position(_target.global_position, _get_attack_origin_global_position())
 	var projectile: Node2D = Node2D.new()
 	projectile.process_mode = Node.PROCESS_MODE_PAUSABLE
 	projectile.set_script(PROJECTILE_SCRIPT)
@@ -215,7 +215,7 @@ func _shoot() -> void:
 	AudioManager.play_sfx("attack_" + tower_type)
 
 func _aim_sprite_at_position(target_position: Vector2) -> void:
-	_aim_sprite_from_position(target_position, _get_cannon_rotation_origin_global_position())
+	_aim_sprite_from_position(target_position, _get_attack_origin_global_position())
 
 func _aim_sprite_from_position(target_position: Vector2, from_position: Vector2) -> void:
 	if not _sprite or tower_type != "cannon":
@@ -231,19 +231,12 @@ func _get_up_facing_rotation(dir: Vector2) -> float:
 func _get_projectile_start_position() -> Vector2:
 	if tower_type != "cannon" or not _target or not is_instance_valid(_target):
 		return global_position
-	var rotation_origin: Vector2 = _get_cannon_rotation_origin_global_position()
+	var rotation_origin: Vector2 = _get_attack_origin_global_position()
 	var dir: Vector2 = (_target.global_position - rotation_origin).normalized()
 	return rotation_origin + dir * 51.0
 
-func _get_cannon_rotation_origin_global_position() -> Vector2:
-	if tower_type != "cannon":
-		return global_position
-	return to_global(_get_tower_base_anchor_position())
-
 func _get_attack_origin_global_position() -> Vector2:
-	if tower_type == "cannon":
-		return _get_cannon_rotation_origin_global_position()
-	return global_position
+	return to_global(get_attack_offset(tower_type))
 
 func _draw() -> void:
 	if _show_range:
@@ -311,21 +304,20 @@ func _setup_cannon_mount_sprite() -> void:
 	_cannon_mount_sprite.z_index = 0
 	add_child(_cannon_mount_sprite)
 
-func _get_cannon_mount_scale() -> float:
+static func _get_cannon_mount_scale() -> float:
 	return CANNON_MOUNT_WIDTH / CANNON_MOUNT_TEXTURE.get_width()
 
 func _get_cannon_mount_position() -> Vector2:
 	var texture_center: Vector2 = CANNON_MOUNT_TEXTURE.get_size() * 0.5
 	var turntable_offset: Vector2 = (CANNON_MOUNT_TURNTABLE_CENTER - texture_center) * _get_cannon_mount_scale()
-	return _get_cannon_pivot_position() - turntable_offset
+	return get_attack_offset(tower_type) - turntable_offset
 
-func _get_cannon_pivot_position() -> Vector2:
+static func get_attack_offset(type: String) -> Vector2:
+	if type != "cannon":
+		return Vector2.ZERO
 	var mount_scale: float = _get_cannon_mount_scale()
 	var pivot_to_bottom: Vector2 = (CANNON_MOUNT_BOTTOM_CENTER - CANNON_MOUNT_TURNTABLE_CENTER) * mount_scale
-	return _get_cannon_mount_bottom_anchor_position() - pivot_to_bottom
-
-func _get_cannon_mount_bottom_anchor_position() -> Vector2:
-	return Vector2(0, TOWER_BASE_ANCHOR_Y) + CANNON_MOUNT_OFFSET
+	return Vector2(0, TOWER_BASE_ANCHOR_Y) + CANNON_MOUNT_OFFSET - pivot_to_bottom
 
 func _make_base_texture() -> AtlasTexture:
 	var atlas: AtlasTexture = AtlasTexture.new()
@@ -428,7 +420,7 @@ func _get_tower_target_height() -> float:
 
 func _get_tower_base_anchor_position() -> Vector2:
 	if tower_type == "cannon":
-		return _get_cannon_pivot_position()
+		return get_attack_offset(tower_type)
 	return Vector2(0, TOWER_BASE_ANCHOR_Y)
 
 func _get_range_circle_draw_points() -> PackedVector2Array:

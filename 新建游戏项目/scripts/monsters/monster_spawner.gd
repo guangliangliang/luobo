@@ -55,12 +55,7 @@ func start_wave(wave_index: int) -> void:
 	_spawn_index = 0
 	set_process(true)
 	
-	var path_indices: Array[int] = []
-	if wave.path_index < 0 or wave.path_index >= _path_curves.size():
-		for i in range(_path_curves.size()):
-			path_indices.append(i)
-	else:
-		path_indices = [wave.path_index]
+	var path_indices := wave.get_path_indices(_path_curves.size())
 
 	if wave.support_monster_type != "" and wave.support_count > 0:
 		var front_support_count: int = ceili(float(wave.support_count) * 0.5)

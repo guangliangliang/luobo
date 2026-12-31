@@ -9,7 +9,6 @@ var _current_wave: int = -1
 var _total_waves: int = 0
 var _wave_active: bool = false
 var _all_done: bool = false
-var _auto_next_delay: float = 0.0
 
 func setup(level_data: LevelData) -> void:
 	_level_data = level_data
@@ -19,13 +18,9 @@ func setup(level_data: LevelData) -> void:
 	_all_done = false
 
 func start_next_wave() -> void:
-	if _all_done:
+	if not can_start_wave():
 		return
 	_current_wave += 1
-	if _current_wave >= _total_waves:
-		_all_done = true
-		all_waves_completed.emit()
-		return
 	_wave_active = true
 	wave_started.emit(_current_wave)
 	AudioManager.play_sfx("wave_start")
@@ -55,4 +50,4 @@ func is_all_done() -> bool:
 	return _all_done
 
 func can_start_wave() -> bool:
-	return not _wave_active and not _all_done
+	return not _wave_active and _current_wave + 1 < _total_waves

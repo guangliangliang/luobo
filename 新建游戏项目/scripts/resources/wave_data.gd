@@ -10,3 +10,11 @@ extends Resource
 @export var support_monster_type: String = ""
 @export var support_count: int = 0
 @export var support_spawn_interval: float = 0.55
+
+func get_path_indices(path_count: int) -> Array[int]:
+	var indices: Array[int] = []
+	if path_index >= 0 and path_index < path_count:
+		indices.append(path_index)
+	else:
+		indices.assign(range(path_count))
+	return indices

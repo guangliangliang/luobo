@@ -1,9 +1,10 @@
 extends Control
 
 signal tower_selected(tower_type: String)
+signal preview_requested(tower_type: String)
 signal cancel_pressed
 
-const MENU_SIZE: Vector2 = Vector2(386, 204)
+const MENU_SIZE: Vector2 = Vector2(396, 280)
 const TOWER_TYPES: Array[String] = ["arrow", "cannon", "ice"]
 const GOLD_ICON: Texture2D = preload("res://assets/ui/icons/icon_gold.png")
 const ICON_CLOSE: Texture2D = preload("res://assets/ui/icons/icon_close.svg")
@@ -11,6 +12,10 @@ const ICON_CLOSE: Texture2D = preload("res://assets/ui/icons/icon_close.svg")
 var _buttons: Dictionary = {}
 var _cost_labels: Dictionary = {}
 var _name_labels: Dictionary = {}
+var _title: Label
+var _confirm: Button
+var _selected_type: String
+var _in_range: bool
 
 func _ready() -> void:
 	_setup_ui()
@@ -43,20 +48,16 @@ func _setup_ui() -> void:
 	header.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_child(header)
 
-	var title: Label = Label.new()
-	title.text = "建造防御塔"
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 18)
-	title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.38))
-	title.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.02))
-	title.add_theme_constant_override("outline_size", 2)
-	header.add_child(title)
+	_title = Label.new()
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_title.add_theme_font_size_override("font_size", 21)
+	_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.38))
+	header.add_child(_title)
 
 	var close_btn: Button = Button.new()
 	close_btn.name = "SvgCloseButton"
-	close_btn.custom_minimum_size = Vector2(28, 26)
+	close_btn.custom_minimum_size = Vector2(42, 36)
 	close_btn.focus_mode = Control.FOCUS_NONE
 	close_btn.add_theme_stylebox_override("normal", _create_transparent_stylebox())
 	close_btn.add_theme_stylebox_override("hover", _create_transparent_stylebox())
@@ -79,7 +80,19 @@ func _setup_ui() -> void:
 		hbox.add_child(button)
 		_buttons[tower_type] = button
 
-	_update_button_states()
+	_confirm = Button.new()
+	_confirm.custom_minimum_size.y = 54
+	_confirm.add_theme_font_size_override("font_size", 22)
+	_confirm.add_theme_color_override("font_color", Color("#fff3bd"))
+	_confirm.add_theme_color_override("font_disabled_color", Color("#ffab8c"))
+	var style := _create_tower_button_stylebox(true, false)
+	style.bg_color = Color("#814112")
+	_confirm.add_theme_stylebox_override("normal", style)
+	_confirm.add_theme_stylebox_override("hover", _create_tower_button_stylebox(true, false))
+	_confirm.add_theme_stylebox_override("pressed", _create_tower_button_stylebox(false, false))
+	_confirm.add_theme_stylebox_override("disabled", _create_tower_button_stylebox(false, true))
+	_confirm.pressed.connect(func(): tower_selected.emit(_selected_type))
+	vbox.add_child(_confirm)
 
 func _create_tower_button(tower_type: String, td: TowerData) -> Button:
 	var button: Button = Button.new()
@@ -87,12 +100,15 @@ func _create_tower_button(tower_type: String, td: TowerData) -> Button:
 	button.custom_minimum_size = Vector2(112, 146)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.focus_mode = Control.FOCUS_NONE
-	button.tooltip_text = _tower_name(tower_type)
+	button.toggle_mode = true
 	button.add_theme_stylebox_override("normal", _create_tower_button_stylebox(false, false))
 	button.add_theme_stylebox_override("hover", _create_tower_button_stylebox(true, false))
-	button.add_theme_stylebox_override("pressed", _create_tower_button_stylebox(true, false))
-	button.add_theme_stylebox_override("disabled", _create_tower_button_stylebox(false, true))
-	button.pressed.connect(_on_tower_btn_pressed.bind(tower_type))
+	var selected := _create_tower_button_stylebox(true, false)
+	selected.set_border_width_all(3)
+	selected.bg_color = Color("#69421e")
+	button.add_theme_stylebox_override("pressed", selected)
+	button.add_theme_stylebox_override("hover_pressed", selected)
+	button.pressed.connect(_select_tower.bind(tower_type))
 
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -108,7 +124,7 @@ func _create_tower_button(tower_type: String, td: TowerData) -> Button:
 	var name_label: Label = Label.new()
 	name_label.text = _tower_name(tower_type)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_label.add_theme_font_size_override("font_size", 15)
+	name_label.add_theme_font_size_override("font_size", 19)
 	name_label.add_theme_color_override("font_color", Color(0.97, 0.91, 0.78))
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(name_label)
@@ -125,7 +141,7 @@ func _create_tower_button(tower_type: String, td: TowerData) -> Button:
 	var role_label: Label = Label.new()
 	role_label.text = _tower_role(tower_type)
 	role_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	role_label.add_theme_font_size_override("font_size", 11)
+	role_label.add_theme_font_size_override("font_size", 15)
 	role_label.add_theme_color_override("font_color", Color(0.64, 0.78, 0.92))
 	role_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(role_label)
@@ -154,7 +170,7 @@ func _create_tower_button(tower_type: String, td: TowerData) -> Button:
 	var cost_label: Label = Label.new()
 	cost_label.text = "%d" % td.cost
 	cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cost_label.add_theme_font_size_override("font_size", 15)
+	cost_label.add_theme_font_size_override("font_size", 18)
 	cost_label.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.02))
 	cost_label.add_theme_constant_override("outline_size", 2)
 	cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -176,22 +192,30 @@ func _load_tower_icon(tower_type: String) -> Texture2D:
 			return null
 	return load(texture_path) as Texture2D
 
-func _on_tower_btn_pressed(tower_type: String) -> void:
-	var td: TowerData = GameManager.get_tower_data(tower_type)
-	if td and GameManager.current_gold >= td.cost:
-		tower_selected.emit(tower_type)
-	else:
-		_update_button_states()
+func _select_tower(tower_type: String) -> void:
+	_selected_type = tower_type
+	for type: String in _buttons:
+		_buttons[type].set_pressed_no_signal(type == tower_type)
+	preview_requested.emit(tower_type)
+
+func set_coverage(in_range: bool) -> void:
+	_in_range = in_range
+	refresh_button_states()
 
 func refresh_button_states() -> void:
-	_update_button_states()
-
-func _update_button_states() -> void:
+	var selected: TowerData = GameManager.get_tower_data(_selected_type)
+	_title.text = "%s  ·  射程 %d" % [selected.tower_name, selected.attack_range[0]]
+	_confirm.disabled = not _in_range or GameManager.current_gold < selected.cost
+	if not _in_range:
+		_confirm.text = "射程不足，不能覆盖道路"
+	elif GameManager.current_gold < selected.cost:
+		_confirm.text = "金币不足"
+	else:
+		_confirm.text = "建造%s  ·  %d 金币" % [selected.tower_name, selected.cost]
 	for tower_type: String in _buttons:
 		var td: TowerData = GameManager.get_tower_data(tower_type)
 		if td:
 			var can_afford: bool = GameManager.current_gold >= td.cost
-			_buttons[tower_type].disabled = not can_afford
 			if _cost_labels.has(tower_type):
 				var cost_label: Label = _cost_labels[tower_type]
 				cost_label.add_theme_color_override("font_color", Color(1.0, 0.86, 0.25) if can_afford else Color(0.58, 0.58, 0.58))
@@ -320,14 +344,9 @@ func _add_close_icon(button: Button) -> void:
 
 func show_at(pos: Vector2) -> void:
 	var screen_size: Vector2 = get_viewport_rect().size
-	position = pos
-	if position.x + MENU_SIZE.x > screen_size.x:
-		position.x = screen_size.x - MENU_SIZE.x - 10
-	if position.y + MENU_SIZE.y > screen_size.y:
-		position.y = screen_size.y - MENU_SIZE.y - 10
-	position.x = maxf(10.0, position.x)
-	position.y = maxf(10.0, position.y)
-	_update_button_states()
+	position.x = pos.x + 220 if pos.x < screen_size.x * 0.5 else pos.x - 220 - MENU_SIZE.x
+	position.y = clampf(pos.y - MENU_SIZE.y * 0.5, 100.0, screen_size.y - MENU_SIZE.y - 10)
+	_select_tower("arrow")
 	visible = true
 
 func hide_menu() -> void:

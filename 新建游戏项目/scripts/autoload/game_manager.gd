@@ -86,9 +86,9 @@ func start_battle(level_id: int) -> void:
 	gold_changed.emit(current_gold)
 	village_health_changed.emit(village_health)
 
-func add_gold(amount: int) -> void:
+func add_gold(amount: int, count_as_earned: bool = true) -> void:
 	current_gold += amount
-	if amount > 0:
+	if count_as_earned and amount > 0:
 		total_gold_earned += amount
 	gold_changed.emit(current_gold)
 

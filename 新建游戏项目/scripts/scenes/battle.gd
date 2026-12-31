@@ -18,8 +18,8 @@ const SETTINGS_DIALOG_SCRIPT: GDScript = preload("res://scripts/ui/settings_dial
 const LEVEL_INFO_DIALOG_SCRIPT: GDScript = preload("res://scripts/ui/level_info_dialog.gd")
 const CONFIRM_EXIT_LEVEL_DIALOG_SCRIPT: GDScript = preload("res://scripts/ui/confirm_exit_level_dialog.gd")
 const BUILD_SPOT_REGION := Rect2(102, 46, 822.5, 490.5)
-const START_COUNTDOWN_SECONDS := 3
-const START_MESSAGE_DURATION := 0.2
+const WAVE_BREAK_SECONDS := 5
+const EARLY_WAVE_GOLD := 10
 const NORMAL_TIME_SCALE := 1.0
 const FAST_TIME_SCALE := 2.0
 
@@ -32,7 +32,9 @@ var _hud: Control
 var _build_menu: Control
 var _tower_menu: Control
 var _settings_dialog: Control
-var _countdown_label: Label
+var _wave_timer: Timer
+var _seconds_left: int = 0
+var _incoming_paths: Array[int] = []
 var _selected_build_position: Vector2 = Vector2.ZERO
 var _map_drawer: Node2D
 var _village_drawer: Node2D
@@ -60,7 +62,7 @@ func _ready() -> void:
 	_create_battle_scene()
 	AudioManager.play_bgm("battle")
 	GameManager.start_battle(GameManager.current_level_id)
-	_start_countdown()
+	_show_wave_preview()
 
 func _exit_tree() -> void:
 	Engine.time_scale = NORMAL_TIME_SCALE
@@ -301,6 +303,13 @@ func _get_visible_texture_region(texture: Texture2D) -> Rect2:
 	return Rect2(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1)
 
 func _create_managers() -> void:
+	_wave_timer = Timer.new()
+	_wave_timer.process_mode = Node.PROCESS_MODE_PAUSABLE
+	_wave_timer.ignore_time_scale = true
+	_wave_timer.wait_time = 1.0
+	_wave_timer.timeout.connect(_on_wave_tick)
+	add_child(_wave_timer)
+
 	_spawner = Node2D.new()
 	_spawner.name = "MonsterSpawner"
 	_spawner.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -352,17 +361,6 @@ func _create_ui() -> void:
 	canvas.add_child(_tower_menu)
 	_tower_menu.visible = false
 	
-	_countdown_label = Label.new()
-	_countdown_label.name = "CountdownLabel"
-	_countdown_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_countdown_label.add_theme_font_size_override("font_size", 120)
-	_countdown_label.add_theme_color_override("font_color", Color.WHITE)
-	_countdown_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_countdown_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_countdown_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	canvas.add_child(_countdown_label)
-	_countdown_label.visible = false
-	
 	var dialog_canvas: CanvasLayer = CanvasLayer.new()
 	dialog_canvas.layer = 100
 	dialog_canvas.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -387,6 +385,7 @@ func _create_ui() -> void:
 	_confirm_exit_level_dialog.visible = false
 
 func _connect_signals() -> void:
+	_hud.start_wave_pressed.connect(_on_start_wave_pressed)
 	_hud.pause_pressed.connect(_on_pause_pressed)
 	_hud.speed_pressed.connect(_on_speed_pressed)
 	_hud.settings_pressed.connect(_on_settings_pressed)
@@ -398,6 +397,8 @@ func _connect_signals() -> void:
 	_confirm_exit_level_dialog.confirm_pressed.connect(_on_confirm_exit_level)
 	_confirm_exit_level_dialog.cancel_pressed.connect(_on_cancel_exit_level)
 	_build_menu.tower_selected.connect(_on_build_tower)
+	_build_menu.preview_requested.connect(_on_build_preview)
+	_build_menu.hidden.connect(_build_mgr.clear_preview)
 	_build_menu.cancel_pressed.connect(_on_cancel_build)
 	_tower_menu.upgrade_pressed.connect(_on_upgrade_tower)
 	_tower_menu.sell_pressed.connect(_on_sell_tower)
@@ -460,57 +461,69 @@ func _toggle_pause() -> void:
 	get_tree().paused = _is_paused
 	_hud.update_pause_button(_is_paused)
 
-var _countdown_timer: Timer
-var _countdown_count: int = 3
+func _show_wave_preview() -> void:
+	if not GameManager.is_battle_active or not _wave_mgr.can_start_wave():
+		return
+	var index: int = _wave_mgr.get_current_wave_index() + 1
+	var wave: WaveData = _level_data.waves[index]
+	var path_count := _level_data.path_points.size()
+	_incoming_paths = wave.get_path_indices(path_count)
+	_hud.show_wave_preview(index + 1, wave, path_count, _incoming_paths)
+	if index > 0:
+		_seconds_left = WAVE_BREAK_SECONDS
+		_hud.update_wave_countdown(_seconds_left, EARLY_WAVE_GOLD)
+		_wave_timer.start()
+	queue_redraw()
 
-func _start_countdown() -> void:
-	_countdown_label.visible = true
-	_countdown_count = START_COUNTDOWN_SECONDS
-	_countdown_label.text = str(_countdown_count)
-	
-	_countdown_timer = Timer.new()
-	_countdown_timer.process_mode = Node.PROCESS_MODE_PAUSABLE
-	_countdown_timer.wait_time = 1.0
-	_countdown_timer.autostart = true
-	_countdown_timer.one_shot = false
-	_countdown_timer.timeout.connect(_on_countdown_tick)
-	add_child(_countdown_timer)
+func _draw() -> void:
+	for index in _incoming_paths:
+		var path := _level_data.path_points[index]
+		var segment := 0
+		for other in _incoming_paths:
+			if other != index and path[0] == _level_data.path_points[other][0]:
+				segment = 1
+				break
+		var forward := path[segment].direction_to(path[segment + 1])
+		var side := forward.orthogonal() * 13.0
+		for distance in [12, 30]:
+			var start: Vector2 = path[segment] + forward * distance
+			var arrow := PackedVector2Array([start + side, start + forward * 12, start - side])
+			draw_polyline(arrow, Color("#733009"), 11.0, true)
+			draw_polyline(arrow, Color("#ffe785"), 6.0, true)
 
-func _on_countdown_tick() -> void:
-	_countdown_count -= 1
-	if _countdown_count > 0:
-		_countdown_label.text = str(_countdown_count)
-	else:
-		_countdown_label.text = "开始！"
-		_countdown_timer.stop()
-		_countdown_timer.queue_free()
-		_countdown_timer = null
-		await get_tree().create_timer(START_MESSAGE_DURATION).timeout
-		_countdown_label.visible = false
-		_auto_start_first_wave()
-
-func _auto_start_first_wave() -> void:
-	if _wave_mgr.can_start_wave():
-		_game_started = true
+func _on_wave_tick() -> void:
+	_seconds_left -= 1
+	if _seconds_left == 0:
 		_start_next_wave()
+	else:
+		_hud.update_wave_countdown(_seconds_left, EARLY_WAVE_GOLD)
 
-func _on_wave_started(wave_index: int) -> void:
+func _on_wave_started(_wave_index: int) -> void:
+	_game_started = true
+	_wave_timer.stop()
+	_seconds_left = 0
+	_incoming_paths.clear()
+	queue_redraw()
+	_hud.hide_wave_preview()
 	_update_hud()
 
 func _on_wave_completed(_wave_index: int) -> void:
-	_update_hud()
-	if _wave_mgr.can_start_wave():
-		get_tree().create_timer(3.0).timeout.connect(_auto_start_next_wave)
+	_show_wave_preview()
 
-func _auto_start_next_wave() -> void:
-	if _wave_mgr.can_start_wave():
-		_start_next_wave()
+func _on_start_wave_pressed() -> void:
+	if _is_paused or not GameManager.is_battle_active or not _wave_mgr.can_start_wave():
+		return
+	if _seconds_left > 0:
+		GameManager.add_gold(EARLY_WAVE_GOLD)
+	_start_next_wave()
 
 func _start_next_wave() -> void:
 	_wave_mgr.start_next_wave()
-	var wave_index: int = _wave_mgr.get_current_wave_index()
-	if wave_index >= 0:
-		_spawner.start_wave(wave_index)
+	_spawner.start_wave(_wave_mgr.get_current_wave_index())
+
+func _on_build_preview(tower_type: String) -> void:
+	var covered: bool = _build_mgr.preview_tower(_selected_build_position, tower_type)
+	_build_menu.set_coverage(covered)
 
 func _on_build_tower(tower_type: String) -> void:
 	if _build_mgr.can_build_at_position(_selected_build_position):
@@ -637,9 +650,9 @@ func _input(event: InputEvent) -> void:
 			_tower_menu.show_for_tower(spot_tower, click_pos)
 		return
 
-	if _build_mgr.can_build_at_position(click_pos):
-		_selected_build_position = click_pos
-		_build_menu.show_at(click_pos)
+	if _build_mgr.can_build_on_spot(spot_idx):
+		_selected_build_position = _build_mgr.get_build_spots()[spot_idx].position
+		_build_menu.show_at(_selected_build_position)
 
 func _is_blocking_dialog_open() -> bool:
 	return (_settings_dialog and _settings_dialog.visible) or (_level_info_dialog and _level_info_dialog.visible) or (_confirm_exit_level_dialog and _confirm_exit_level_dialog.visible)

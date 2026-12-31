@@ -3,6 +3,7 @@ extends Control
 signal pause_pressed
 signal settings_pressed
 signal speed_pressed
+signal start_wave_pressed
 
 const ICON_PAUSE: Texture2D = preload("res://assets/ui/icons/icon_pause.svg")
 const ICON_PLAY: Texture2D = preload("res://assets/ui/icons/icon_play.svg")
@@ -10,8 +11,13 @@ const ICON_SETTINGS: Texture2D = preload("res://assets/ui/icons/icon_settings.sv
 const ICON_HEALTH: Texture2D = preload("res://assets/ui/icons/icon_health.png")
 
 var _gold_label: Label
+var _health_box: HBoxContainer
 var _health_label: Label
 var _wave_label: Label
+var _wave_preview: HBoxContainer
+var _wave_info: Label
+var _enemy_row: HBoxContainer
+var _start_wave_btn: Button
 var _pause_btn: Button
 var _speed_btn: Button
 var _settings_btn: Button
@@ -55,22 +61,56 @@ func _setup_ui() -> void:
 	_gold_label = _make_hud_label(Color(1.0, 0.86, 0.25))
 	h_box.add_child(_gold_label)
 
-	var health_box: HBoxContainer = HBoxContainer.new()
-	health_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	health_box.custom_minimum_size = Vector2(170, 42)
-	health_box.add_theme_constant_override("separation", 6)
-	health_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_box.add_child(health_box)
+	_health_box = HBoxContainer.new()
+	_health_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_health_box.custom_minimum_size = Vector2(170, 42)
+	_health_box.add_theme_constant_override("separation", 6)
+	_health_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h_box.add_child(_health_box)
 
 	var health_icon: TextureRect = _make_hud_icon(ICON_HEALTH)
-	health_box.add_child(health_icon)
+	_health_box.add_child(health_icon)
 
 	_health_label = _make_hud_label(Color(1.0, 0.38, 0.32))
 	_health_label.custom_minimum_size = Vector2(108, 42)
-	health_box.add_child(_health_label)
+	_health_box.add_child(_health_label)
 
 	_wave_label = _make_hud_label(Color.WHITE)
 	h_box.add_child(_wave_label)
+
+	_wave_preview = HBoxContainer.new()
+	_wave_preview.add_theme_constant_override("separation", 10)
+	_wave_preview.visible = false
+	h_box.add_child(_wave_preview)
+
+	_wave_info = _make_hud_label(Color.WHITE)
+	_wave_info.custom_minimum_size.x = 106
+	_wave_info.add_theme_font_size_override("font_size", 20)
+	_wave_preview.add_child(_wave_info)
+	_enemy_row = HBoxContainer.new()
+	_enemy_row.add_theme_constant_override("separation", 6)
+	_wave_preview.add_child(_enemy_row)
+
+	_start_wave_btn = _make_hud_button("开始战斗")
+	_start_wave_btn.flat = false
+	_start_wave_btn.custom_minimum_size = Vector2(152, 54)
+	_start_wave_btn.add_theme_font_size_override("font_size", 20)
+	_start_wave_btn.add_theme_color_override("font_color", Color("#fff3bf"))
+	_start_wave_btn.add_theme_color_override("font_disabled_color", Color("#c3b19a"))
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var style := _make_wood_sign_stylebox()
+		style.bg_color = Color("#233d21") if state == "pressed" else Color("#355b2b")
+		style.border_color = Color("#fff3a7") if state == "hover" else Color("#efbd5d")
+		if state == "disabled":
+			style.bg_color = Color("#544734")
+		style.content_margin_left = 8
+		style.content_margin_right = 8
+		style.content_margin_top = 0
+		style.content_margin_bottom = 0
+		style.shadow_size = 2
+		_start_wave_btn.add_theme_stylebox_override(state, style)
+	_start_wave_btn.pressed.connect(func(): start_wave_pressed.emit())
+	_wave_preview.add_child(_start_wave_btn)
 
 	_pause_btn = _make_hud_button("暂停")
 	_apply_button_icon(_pause_btn, ICON_PAUSE)
@@ -163,10 +203,49 @@ func update_wave(current: int, total: int) -> void:
 	if _wave_label:
 		_wave_label.text = "波次: %d/%d" % [current, total]
 
+func show_wave_preview(number: int, wave: WaveData, path_count: int, paths: Array[int]) -> void:
+	_health_box.hide()
+	_wave_label.hide()
+	_wave_preview.show()
+	var route := "单路"
+	if paths.size() > 1:
+		route = "两路" if paths.size() == 2 else "三路"
+	elif path_count > 1:
+		route = "上路" if paths[0] == 0 else ("下路" if paths[0] == path_count - 1 else "中路")
+	_wave_info.text = "第%d波\n%s" % [number, ("首领 · " + route) if wave.is_boss else (route + "进攻")]
+	_wave_info.add_theme_color_override("font_color", Color("#ffcd64") if wave.is_boss else Color.WHITE)
+	_add_enemy(wave.monster_type, wave.count)
+	if wave.support_monster_type != "" and wave.support_count > 0:
+		_add_enemy(wave.support_monster_type, wave.support_count)
+	_start_wave_btn.text = "开始战斗"
+
+func _add_enemy(type: String, count: int) -> void:
+	var texture: Texture2D = load("res://assets/monsters/%s/%s_icon.png" % [type, type])
+	var icon := _make_hud_icon(texture)
+	icon.custom_minimum_size = Vector2(48, 48)
+	icon.flip_h = true
+	_enemy_row.add_child(icon)
+	var label := _make_hud_label(Color("#ffedbf"))
+	label.custom_minimum_size.x = 52
+	label.add_theme_font_size_override("font_size", 20)
+	label.text = "%s\nx%d" % [GameManager.get_monster_data(type).monster_name, count]
+	_enemy_row.add_child(label)
+
+func update_wave_countdown(seconds: int, bonus: int) -> void:
+	_start_wave_btn.text = "%ds  提前开战\n奖励 %d 金币" % [seconds, bonus]
+
+func hide_wave_preview() -> void:
+	_wave_preview.hide()
+	for child in _enemy_row.get_children():
+		child.queue_free()
+	_health_box.show()
+	_wave_label.show()
+
 func update_monster_count(_count: int) -> void:
 	pass
 
 func update_pause_button(is_paused: bool) -> void:
+	_start_wave_btn.disabled = is_paused
 	if _pause_btn:
 		_pause_btn.text = "继续" if is_paused else "暂停"
 		_pause_btn.icon = ICON_PLAY if is_paused else ICON_PAUSE

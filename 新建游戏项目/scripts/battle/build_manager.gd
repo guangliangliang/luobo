@@ -13,6 +13,9 @@ var _build_spots: Array[Dictionary] = []
 var _level_data: LevelData
 var _built_towers: Dictionary = {}
 var _next_spot_index: int = 0
+var _preview_origin: Vector2
+var _preview_radius: float = 0.0
+var _covered_segments := PackedVector2Array()
 
 func setup(level_data: LevelData) -> void:
 	_level_data = level_data
@@ -70,6 +73,45 @@ func can_build_on_spot(spot_index: int) -> bool:
 func can_build_at_position(pos: Vector2) -> bool:
 	var spot_index: int = get_spot_index_at_position(pos)
 	return can_build_on_spot(spot_index)
+
+func preview_tower(pos: Vector2, tower_type: String) -> bool:
+	_preview_origin = pos + TOWER_SCRIPT.get_attack_offset(tower_type)
+	_preview_radius = GameManager.get_tower_data(tower_type).attack_range[0]
+	_covered_segments.clear()
+	for path: PackedVector2Array in _level_data.path_points:
+		for i in range(path.size() - 1):
+			# 将射程圆内的弦截取到当前路段，首尾可同时位于圆外。
+			var start := path[i]
+			var direction := start.direction_to(path[i + 1])
+			var projection := (_preview_origin - start).dot(direction)
+			var foot := start + direction * projection
+			var half_squared := _preview_radius * _preview_radius - foot.distance_squared_to(_preview_origin)
+			if half_squared <= 0.0:
+				continue
+			var half_length := sqrt(half_squared)
+			var from_distance := maxf(0.0, projection - half_length)
+			var to_distance := minf(start.distance_to(path[i + 1]), projection + half_length)
+			if to_distance > from_distance:
+				_covered_segments.append(start + direction * from_distance)
+				_covered_segments.append(start + direction * to_distance)
+	queue_redraw()
+	return not _covered_segments.is_empty()
+
+func clear_preview() -> void:
+	_preview_radius = 0.0
+	_covered_segments.clear()
+	queue_redraw()
+
+func _draw() -> void:
+	if _preview_radius <= 0.0:
+		return
+	var color := Color("#ff5545") if _covered_segments.is_empty() else Color("#69ffcf")
+	draw_circle(_preview_origin, _preview_radius, Color(color, 0.19))
+	draw_arc(_preview_origin, _preview_radius, 0, TAU, 96, Color(0, 0, 0, 0.45), 6.0, true)
+	draw_arc(_preview_origin, _preview_radius, 0, TAU, 96, color, 3.0, true)
+	if not _covered_segments.is_empty():
+		draw_multiline(_covered_segments, Color("#205442"), 14.0)
+		draw_multiline(_covered_segments, color, 8.0)
 
 func build_tower(spot_index: int, tower_type: String) -> Node2D:
 	if not can_build_on_spot(spot_index):
