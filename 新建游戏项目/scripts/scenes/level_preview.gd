@@ -11,7 +11,7 @@ const TOWER := preload("res://scripts/towers/tower_base.gd")
 const BUTTON_NORMAL: Texture2D = preload("res://assets/ui/buttons/button_menu_normal_cropped.png")
 const BUTTON_HOVER: Texture2D = preload("res://assets/ui/buttons/button_menu_hover_cropped.png")
 const BUTTON_PRESSED: Texture2D = preload("res://assets/ui/buttons/button_menu_pressed_cropped.png")
-const TOWER_TYPES: Array[String] = ["arrow", "cannon", "ice"]
+const TOWER_TYPES: Array[String] = ["arrow", "cannon", "ice", "lightning"]
 const MAP_SOURCE_SIZE: Vector2 = Vector2(1280, 720)
 const CONTENT_MAX_WIDTH: float = 1180.0
 const BACK_BUTTON_SIZE: Vector2 = Vector2(68, 68)
@@ -26,6 +26,8 @@ var _start_btn: Button
 var _rule: Label
 var _stats: Label
 var _enemy_scroll: ScrollContainer
+var _enemy_title: Label
+var _enemy_list: VBoxContainer
 var _dragging_enemy_scroll: bool = false
 var _enemy_drag_start_y: float = 0.0
 var _enemy_drag_start_scroll: int = 0
@@ -75,7 +77,7 @@ func _setup_ui() -> void:
 	var title: Label = Label.new()
 	title.text = "第%d关  %s" % [_level_data.level_id, _level_data.level_name]
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.custom_minimum_size.x = 370
+	title.custom_minimum_size.x = 300
 	title.add_theme_font_size_override("font_size", 32)
 	title.add_theme_color_override("font_color", Color(1.0, 0.90, 0.46))
 	title.add_theme_color_override("font_outline_color", Color(0.24, 0.08, 0.02))
@@ -84,7 +86,7 @@ func _setup_ui() -> void:
 
 	var mode_group := ButtonGroup.new()
 	for mode in GameManager.Mode.values():
-		var button := _choice_button(Vector2(154, 64))
+		var button := _choice_button(Vector2(144, 64))
 		button.text = GameManager.mode_name(mode)
 		button.button_group = mode_group
 		button.button_pressed = mode == GameManager.mode
@@ -105,7 +107,7 @@ func _setup_ui() -> void:
 	content.add_child(map_panel)
 	_fill_map_panel(map_panel)
 
-	var enemy_panel: PanelContainer = _create_panel("来袭敌人", Vector2(250, 0))
+	var enemy_panel: PanelContainer = _create_panel("来袭敌人", Vector2(310, 0))
 	content.add_child(enemy_panel)
 	_fill_enemy_panel(enemy_panel)
 
@@ -161,19 +163,27 @@ func _choice_button(min_size: Vector2) -> Button:
 	return button
 
 func _select_mode(mode: GameManager.Mode) -> void:
+	var was_endless := GameManager.mode == GameManager.Mode.ENDLESS
 	GameManager.mode = mode
+	var endless := mode == GameManager.Mode.ENDLESS
+	if endless != was_endless:
+		_refresh_enemies()
 	var health := _level_data.village_health
 	match mode:
 		GameManager.Mode.NORMAL:
-			_rule.text = "首波前拆塔全额返还，三级塔可进化"
+			_rule.text = "战前拆塔全额返还，三级可进化"
 		GameManager.Mode.LIMITED:
-			_rule.text = "挑战目标   同时在场的塔不超过 %d 座" % GameManager.TOWER_LIMITS[_level_data.level_id - 1]
+			_rule.text = "同时在场的塔不超过 %d 座" % GameManager.TOWER_LIMITS[_level_data.level_id - 1]
 		GameManager.Mode.FLAWLESS:
 			health = 1
-			_rule.text = "挑战目标   守住全部波次，不能漏过任何敌人"
+			_rule.text = "守住全部波次，不能漏过任何敌人"
 		GameManager.Mode.SINGLE_TYPE:
-			_rule.text = "挑战目标   只用一种塔，开战后锁定塔种"
-	_stats.text = "初始金币 %d    村庄生命 %d    波次 %d" % [_level_data.starting_gold, health, _level_data.waves.size()]
+			_rule.text = "只用一种塔，开战后锁定塔种"
+		GameManager.Mode.ENDLESS:
+			_rule.text = "敌人逐波增强，每5波迎战首领"
+	_rule.text += "  ·  每3波强化三选一"
+	var waves := "无尽" if endless else str(_level_data.waves.size())
+	_stats.text = "初始金币 %d    村庄生命 %d    波次 %s" % [_level_data.starting_gold, health, waves]
 
 func _draw_skill(button: Button, id: int) -> void:
 	var font := button.get_theme_font("font")
@@ -263,6 +273,7 @@ func _get_panel_content(panel: PanelContainer) -> VBoxContainer:
 
 func _fill_tower_panel(panel: PanelContainer) -> void:
 	var vbox: VBoxContainer = _get_panel_content(panel)
+	vbox.add_theme_constant_override("separation", 8)
 	for tower_type: String in TOWER_TYPES:
 		var tower_data: TowerData = GameManager.get_tower_data(tower_type)
 		if not tower_data:
@@ -271,45 +282,46 @@ func _fill_tower_panel(panel: PanelContainer) -> void:
 
 func _create_tower_row(tower_type: String, tower_data: TowerData) -> Control:
 	var row: PanelContainer = PanelContainer.new()
-	row.custom_minimum_size = Vector2(0, 118)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	row.add_theme_stylebox_override("panel", _create_item_stylebox())
 
 	var margin: MarginContainer = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 10)
-	margin.add_theme_constant_override("margin_top", 8)
-	margin.add_theme_constant_override("margin_right", 10)
-	margin.add_theme_constant_override("margin_bottom", 8)
+	margin.add_theme_constant_override("margin_left", 8)
+	margin.add_theme_constant_override("margin_top", 4)
+	margin.add_theme_constant_override("margin_right", 8)
+	margin.add_theme_constant_override("margin_bottom", 4)
 	row.add_child(margin)
 
 	var hbox: HBoxContainer = HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 10)
+	hbox.add_theme_constant_override("separation", 8)
 	margin.add_child(hbox)
 
 	var icon: TextureRect = TextureRect.new()
-	icon.custom_minimum_size = Vector2(64, 72)
-	icon.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
+	icon.custom_minimum_size = Vector2(56, 68)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.texture = _load_tower_icon(tower_type)
 	hbox.add_child(icon)
 
 	var info: VBoxContainer = VBoxContainer.new()
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info.add_theme_constant_override("separation", 3)
+	info.alignment = BoxContainer.ALIGNMENT_CENTER
+	info.add_theme_constant_override("separation", 1)
 	hbox.add_child(info)
 
-	var name_label: Label = _create_item_name_label(_tower_display_name(tower_type, tower_data))
+	var name_label: Label = _create_item_name_label("%s  %d金币" % [_tower_display_name(tower_type, tower_data), tower_data.cost])
 	info.add_child(name_label)
-	info.add_child(_create_stat_label("费用 %d" % tower_data.cost))
 	info.add_child(_create_stat_label(_tower_role(tower_type)))
+	info.add_child(_create_stat_label("伤害 %.0f  射程 %.0f" % [tower_data.damage[0], tower_data.attack_range[0]]))
 	var branches: Array = TOWER.EVOLUTIONS[tower_type]
-	var evolution := _create_stat_label("→ %s / %s" % [branches[0].name, branches[1].name])
+	var evolution := _create_stat_label("%s / %s" % [branches[0].name, branches[1].name])
 	evolution.add_theme_color_override("font_color", Color("#ffcf72"))
 	info.add_child(evolution)
-	info.add_child(_create_stat_label("伤害 %.0f  范围 %.0f" % [tower_data.damage[0], tower_data.attack_range[0]]))
 	return row
 
 func _fill_enemy_panel(panel: PanelContainer) -> void:
 	var vbox: VBoxContainer = _get_panel_content(panel)
+	_enemy_title = vbox.get_child(0) as Label
 	var scroll: ScrollContainer = ScrollContainer.new()
 	_enemy_scroll = scroll
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -319,17 +331,23 @@ func _fill_enemy_panel(panel: PanelContainer) -> void:
 	scroll.mouse_filter = Control.MOUSE_FILTER_STOP
 	vbox.add_child(scroll)
 
-	var list: VBoxContainer = VBoxContainer.new()
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list.add_theme_constant_override("separation", 10)
-	list.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	scroll.add_child(list)
+	_enemy_list = VBoxContainer.new()
+	_enemy_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_enemy_list.add_theme_constant_override("separation", 10)
+	_enemy_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	scroll.add_child(_enemy_list)
+	_refresh_enemies()
 
+func _refresh_enemies() -> void:
+	_enemy_title.text = "全部敌人 · 基础值" if GameManager.mode == GameManager.Mode.ENDLESS else "来袭敌人"
+	_enemy_scroll.scroll_vertical = 0
+	for row in _enemy_list.get_children():
+		row.queue_free()
 	for monster_type: String in _get_level_monster_types():
 		var monster_data: MonsterData = GameManager.get_monster_data(monster_type)
 		if not monster_data:
 			continue
-		list.add_child(_create_enemy_row(monster_type, monster_data))
+		_enemy_list.add_child(_create_enemy_row(monster_type, monster_data))
 
 func _create_enemy_row(monster_type: String, monster_data: MonsterData) -> Control:
 	var row: PanelContainer = PanelContainer.new()
@@ -352,7 +370,7 @@ func _create_enemy_row(monster_type: String, monster_data: MonsterData) -> Contr
 
 	var icon: TextureRect = TextureRect.new()
 	icon.custom_minimum_size = Vector2(58, 62)
-	icon.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.texture = _load_monster_icon(monster_type)
 	icon.flip_h = true
@@ -365,11 +383,13 @@ func _create_enemy_row(monster_type: String, monster_data: MonsterData) -> Contr
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hbox.add_child(info)
 
-	var is_boss := _level_data.is_boss_type(monster_type)
+	var endless := GameManager.mode == GameManager.Mode.ENDLESS
+	var is_boss := not endless and _level_data.is_boss_type(monster_type)
 	var title := _monster_display_name(monster_type, monster_data)
 	info.add_child(_create_item_name_label("首领 · " + title if is_boss else title))
 	info.add_child(_create_stat_label("生命 %d" % (monster_data.get_boss_health() if is_boss else monster_data.max_health)))
-	info.add_child(_create_stat_label("速度 %.0f  奖励 %s" % [monster_data.move_speed, _format_level_reward(monster_type, monster_data.reward)]))
+	var reward := "浮动" if endless else _format_level_reward(monster_type, monster_data.reward)
+	info.add_child(_create_stat_label("速度 %.0f  奖励 %s" % [monster_data.move_speed, reward]))
 	if is_boss:
 		var penalty := GameManager.config.monster_reach_penalty * MonsterData.BOSS_DAMAGE_MULTIPLIER
 		info.add_child(_create_stat_label("半血加速  村庄-%d" % penalty))
@@ -405,7 +425,7 @@ func _fill_map_panel(panel: PanelContainer) -> void:
 	vbox.add_child(_stats)
 	_rule = _create_stat_label("")
 	_rule.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_rule.add_theme_font_size_override("font_size", 20)
+	_rule.add_theme_font_size_override("font_size", 19)
 	_rule.add_theme_color_override("font_color", Color("#ffda73"))
 	vbox.add_child(_rule)
 
@@ -477,6 +497,9 @@ func _redraw_map_preview(preview: Control) -> void:
 
 func _get_level_monster_types() -> Array[String]:
 	var types: Array[String] = []
+	if GameManager.mode == GameManager.Mode.ENDLESS:
+		types.assign(GameManager.monster_datas.keys())
+		return types
 	for wave: WaveData in _level_data.waves:
 		if not wave.monster_type.is_empty() and not types.has(wave.monster_type):
 			types.append(wave.monster_type)
@@ -530,6 +553,8 @@ func _load_tower_icon(tower_type: String) -> Texture2D:
 			texture_path = "res://assets/towers/cannon_tower_lv1_transparent.png"
 		"ice":
 			texture_path = "res://assets/towers/ice_tower_lv1.png_transparent.png"
+		"lightning":
+			texture_path = "res://assets/towers/lightning_tower_lv1.png"
 		_:
 			return null
 	return load(texture_path) as Texture2D
@@ -547,6 +572,8 @@ func _tower_display_name(tower_type: String, tower_data: TowerData) -> String:
 			return "炮塔"
 		"ice":
 			return "冰塔"
+		"lightning":
+			return "雷电塔"
 		_:
 			return tower_type
 
@@ -563,6 +590,8 @@ func _tower_role(tower_type: String) -> String:
 			return "范围伤害"
 		"ice":
 			return "范围减速"
+		"lightning":
+			return "连锁伤害"
 		_:
 			return "防御塔"
 

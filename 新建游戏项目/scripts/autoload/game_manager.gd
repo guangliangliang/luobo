@@ -5,7 +5,7 @@ signal village_health_changed(new_health: int, damage: int)
 signal game_won
 signal game_lost
 
-enum Mode { NORMAL, LIMITED, FLAWLESS, SINGLE_TYPE }
+enum Mode { NORMAL, LIMITED, FLAWLESS, SINGLE_TYPE, ENDLESS }
 
 const TOWER_LIMITS := [2, 3, 3, 4, 4, 5, 5, 6]
 
@@ -25,6 +25,7 @@ var kill_count: int = 0
 var total_gold_earned: int = 0
 var is_battle_active: bool = false
 var last_result: Dictionary = {}
+var perks: Dictionary[String, int] = {}
 var _leaks_by_type: Dictionary[String, int] = {}
 var _boss_leaks := 0
 
@@ -89,6 +90,8 @@ func mode_name(id: Mode) -> String:
 			return "无伤守村"
 		Mode.SINGLE_TYPE:
 			return "单一塔种"
+		Mode.ENDLESS:
+			return "无尽模式"
 	return "普通模式"
 
 func start_battle(level_id: int) -> void:
@@ -102,6 +105,7 @@ func start_battle(level_id: int) -> void:
 	max_village_health = village_health
 	kill_count = 0
 	total_gold_earned = 0
+	perks.clear()
 	_leaks_by_type.clear()
 	_boss_leaks = 0
 	is_battle_active = true
@@ -141,6 +145,15 @@ func on_monster_killed(reward: int) -> void:
 	kill_count += 1
 	add_gold(reward)
 
+func tower_damage(data: TowerData, index: int) -> float:
+	return roundf(data.damage[index] * (1.0 + 0.15 * perks.get("power", 0)))
+
+func attack_interval(data: TowerData, index: int) -> float:
+	return data.attack_interval[index] / (1.0 + 0.12 * perks.get("haste", 0))
+
+func monster_reward(base: int, multiplier: float) -> int:
+	return roundi(roundi(base * multiplier) * (1.0 + 0.20 * perks.get("bounty", 0)))
+
 func get_tower_data(type: String) -> TowerData:
 	return tower_datas.get(type) as TowerData
 
@@ -171,7 +184,7 @@ func set_result(won: bool, level_id: int, wave_number: int) -> void:
 				leak_type = type
 		last_result.merge({
 			"wave_number": wave_number,
-			"total_waves": get_level_data(level_id).waves.size(),
+			"total_waves": 0 if mode == Mode.ENDLESS else get_level_data(level_id).waves.size(),
 			"leak_count": leak_count,
 			"leak_type": leak_type,
 			"boss_leaks": _boss_leaks,

@@ -54,7 +54,7 @@ func _setup_ui() -> void:
 	vbox.add_child(header)
 
 	var title: Label = Label.new()
-	title.text = "本关说明"
+	title.text = "无尽模式说明" if GameManager.mode == GameManager.Mode.ENDLESS else "本关说明"
 	title.add_theme_font_size_override("font_size", 30)
 	title.add_theme_color_override("font_color", Color(0.36, 0.17, 0.04))
 	title.add_theme_color_override("font_outline_color", Color(1.0, 0.84, 0.38, 0.55))
@@ -79,7 +79,7 @@ func _setup_ui() -> void:
 	tab_hbox.add_theme_constant_override("separation", 12)
 	vbox.add_child(tab_hbox)
 
-	_tower_tab_btn = _make_tab_button("炮塔")
+	_tower_tab_btn = _make_tab_button("防御塔")
 	_tower_tab_btn.pressed.connect(_show_tower_tab)
 	tab_hbox.add_child(_tower_tab_btn)
 
@@ -274,7 +274,7 @@ func _create_tower_card(data: TowerData) -> Control:
 	var card: PanelContainer = _make_card()
 	var vbox: VBoxContainer = _make_card_body(card, _tower_image_path(data.tower_type))
 
-	var title: Label = _make_title_label("%s  |  三种形态" % _tower_name(data.tower_type))
+	var title: Label = _make_title_label("%s  |  基础属性" % _tower_name(data.tower_type))
 	vbox.add_child(title)
 
 	var detail: Label = _make_body_label(_tower_description(data))
@@ -294,10 +294,12 @@ func _create_enemy_card(data: MonsterData) -> Control:
 	var card: PanelContainer = _make_card()
 	var vbox: VBoxContainer = _make_card_body(card, _monster_image_path(data.monster_type))
 
-	var title: Label = _make_title_label("%s  |  击败奖励 %s 金币" % [_monster_name(data.monster_type), _format_current_level_reward(data.monster_type, data.reward)])
+	var endless := GameManager.mode == GameManager.Mode.ENDLESS
+	var reward := "奖励随波次变化" if endless else "击败奖励 %s 金币" % _format_current_level_reward(data.monster_type, data.reward)
+	var title: Label = _make_title_label("%s  |  %s" % [_monster_name(data.monster_type), reward])
 	vbox.add_child(title)
 
-	var is_boss := GameManager.get_level_data(GameManager.current_level_id).is_boss_type(data.monster_type)
+	var is_boss := not endless and GameManager.get_level_data(GameManager.current_level_id).is_boss_type(data.monster_type)
 	var category := data.monster_category if data.monster_category != "" else "普通"
 	var stats: Label = _make_body_label("分类: %s    生命: %d    速度: %d    体型: %d" % [
 		"首领" if is_boss else category,
@@ -308,7 +310,9 @@ func _create_enemy_card(data: MonsterData) -> Control:
 	vbox.add_child(stats)
 
 	var detail: Label = _make_body_label(_monster_description(data))
-	if is_boss:
+	if endless:
+		detail.text += "\n以上为基础数值。敌人逐波增强，每5波出现首领。"
+	elif is_boss:
 		var penalty := GameManager.config.monster_reach_penalty * MonsterData.BOSS_DAMAGE_MULTIPLIER
 		detail.text += "\n半血后速度提高%d%%，进入村庄造成%d点伤害。" % [MonsterData.BOSS_SPEED_BONUS_PERCENT, penalty]
 	vbox.add_child(detail)
@@ -320,10 +324,8 @@ func _format_current_level_reward(monster_type: String, base_reward: int) -> Str
 		return str(base_reward)
 	var rewards: Array[int] = []
 	for wave: WaveData in level_data.waves:
-		if wave.monster_type == monster_type:
-			rewards.append(_get_wave_reward(base_reward, wave.reward_multiplier))
-		if wave.support_monster_type == monster_type:
-			rewards.append(_get_wave_reward(base_reward, wave.reward_multiplier))
+		if wave.monster_type == monster_type or (wave.support_monster_type == monster_type and wave.support_count > 0):
+			rewards.append(GameManager.monster_reward(base_reward, wave.reward_multiplier))
 	if rewards.is_empty():
 		return str(base_reward)
 	rewards.sort()
@@ -332,9 +334,6 @@ func _format_current_level_reward(monster_type: String, base_reward: int) -> Str
 	if min_reward == max_reward:
 		return str(min_reward)
 	return "%d-%d" % [min_reward, max_reward]
-
-func _get_wave_reward(base_reward: int, reward_multiplier: float) -> int:
-	return maxi(0, int(round(float(base_reward) * reward_multiplier)))
 
 func _make_card() -> PanelContainer:
 	var card: PanelContainer = PanelContainer.new()
@@ -383,16 +382,18 @@ func _create_tower_level_card(data: TowerData, level_index: int) -> Control:
 
 	vbox.add_child(_make_unit_image(_tower_image_path(data.tower_type, level_index), Vector2(58, 58)))
 
-	var level_label: Label = _make_small_center_label("%d级形态" % (level_index + 1), Color(1.0, 0.88, 0.38))
+	var level_label: Label = _make_small_center_label("%d级形态" % (level_index + 1), Color("#63280a"))
+	if data.tower_type == "lightning":
+		level_label.text = "%d级 · %d个目标" % [level_index + 1, data.chain_targets[level_index]]
 	vbox.add_child(level_label)
 
-	var coin_label: Label = _make_small_center_label(_tower_level_coin_text(data, level_index), Color(0.96, 0.96, 0.9))
+	var coin_label: Label = _make_small_center_label(_tower_level_coin_text(data, level_index), Color("#442607"))
 	vbox.add_child(coin_label)
 
 	var stats_label: Label = _make_small_center_label("伤害 %s  范围 %s" % [
 		_level_value_at(data.damage, level_index),
 		_level_value_at(data.attack_range, level_index)
-	], Color(0.82, 0.88, 0.98))
+	], Color("#3b2718"))
 	vbox.add_child(stats_label)
 	return card
 
@@ -459,6 +460,8 @@ func _tower_level_coin_text(data: TowerData, level_index: int) -> String:
 	return "升级 - 金币"
 
 func _get_current_level_monster_types() -> Array:
+	if GameManager.mode == GameManager.Mode.ENDLESS:
+		return GameManager.monster_datas.keys()
 	var result: Array = []
 	var level_data: LevelData = GameManager.get_level_data(GameManager.current_level_id)
 	if not level_data:
@@ -504,6 +507,8 @@ func _tower_image_path(tower_type: String, level_index: int = 0) -> String:
 			return "res://assets/towers/cannon_tower_lv%d_transparent.png" % level
 		"ice":
 			return "res://assets/towers/ice_tower_lv%d.png_transparent.png" % level
+		"lightning":
+			return "res://assets/towers/lightning_tower_lv%d.png" % level
 		_:
 			return ""
 
@@ -525,6 +530,8 @@ func _tower_name(tower_type: String) -> String:
 			return "炮塔"
 		"ice":
 			return "冰冻塔"
+		"lightning":
+			return "雷电塔"
 		_:
 			return tower_type
 
@@ -536,6 +543,8 @@ func _tower_description(data: TowerData) -> String:
 			return "炮弹能同时命中多个敌人。三级后可进化为持续灼烧的火焰塔，或大范围爆炸的重炮塔。"
 		"ice":
 			return "减速一片区域内的敌人。三级后可进化为能冻结敌人的极寒塔，或让敌人受到更多伤害的风暴塔。"
+		"lightning":
+			return "闪电每跳保留85%伤害。连锁雷塔最多击中8个目标，雷暴塔集中攻击至多3个目标。"
 		_:
 			return "可建造防御单位。"
 

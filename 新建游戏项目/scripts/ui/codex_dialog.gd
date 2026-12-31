@@ -80,7 +80,7 @@ func _setup_ui() -> void:
 	tab_hbox.add_theme_constant_override("separation", 12)
 	vbox.add_child(tab_hbox)
 
-	_tower_tab_btn = _make_tab_button("炮塔")
+	_tower_tab_btn = _make_tab_button("防御塔")
 	_tower_tab_btn.pressed.connect(_show_tower_tab)
 	tab_hbox.add_child(_tower_tab_btn)
 
@@ -354,16 +354,18 @@ func _create_tower_level_card(data: TowerData, level_index: int) -> Control:
 
 	vbox.add_child(_make_unit_image(_tower_image_path(data.tower_type, level_index), Vector2(58, 58)))
 
-	var level_label: Label = _make_small_center_label("%d级形态" % (level_index + 1), Color(1.0, 0.88, 0.38))
+	var level_label: Label = _make_small_center_label("%d级形态" % (level_index + 1), Color("#63280a"))
+	if data.tower_type == "lightning":
+		level_label.text = "%d级 · %d个目标" % [level_index + 1, data.chain_targets[level_index]]
 	vbox.add_child(level_label)
 
-	var coin_label: Label = _make_small_center_label(_tower_level_coin_text(data, level_index), Color(0.96, 0.96, 0.9))
+	var coin_label: Label = _make_small_center_label(_tower_level_coin_text(data, level_index), Color("#442607"))
 	vbox.add_child(coin_label)
 
 	var stats_label: Label = _make_small_center_label("伤害 %s  范围 %s" % [
 		_level_value_at(data.damage, level_index),
 		_level_value_at(data.attack_range, level_index)
-	], Color(0.82, 0.88, 0.98))
+	], Color("#3b2718"))
 	vbox.add_child(stats_label)
 	return card
 
@@ -475,6 +477,8 @@ func _tower_image_path(tower_type: String, level_index: int = 0) -> String:
 			return "res://assets/towers/cannon_tower_lv%d_transparent.png" % level
 		"ice":
 			return "res://assets/towers/ice_tower_lv%d.png_transparent.png" % level
+		"lightning":
+			return "res://assets/towers/lightning_tower_lv%d.png" % level
 		_:
 			return ""
 
@@ -496,6 +500,8 @@ func _tower_name(tower_type: String) -> String:
 			return "炮塔"
 		"ice":
 			return "冰冻塔"
+		"lightning":
+			return "雷电塔"
 		_:
 			return tower_type
 
@@ -507,6 +513,8 @@ func _tower_description(data: TowerData) -> String:
 			return "炮弹能同时命中多个敌人。三级后可进化为持续灼烧的火焰塔，或大范围爆炸的重炮塔。"
 		"ice":
 			return "减速一片区域内的敌人。三级后可进化为能冻结敌人的极寒塔，或让敌人受到更多伤害的风暴塔。"
+		"lightning":
+			return "闪电每跳保留85%伤害。连锁雷塔最多击中8个目标，雷暴塔集中攻击至多3个目标。"
 		_:
 			return "可建造防御单位。"
 

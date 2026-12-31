@@ -5,6 +5,7 @@ signal tower_selected(tower: Node2D)
 enum TargetPriority { FIRST, HIGHEST_HEALTH, FASTEST }
 
 const PROJECTILE_SCRIPT: GDScript = preload("res://scripts/towers/projectile.gd")
+const LIGHTNING := preload("res://scripts/towers/lightning.gd")
 const BUILD_SPOT_TEXTURE: Texture2D = preload("res://assets/maps/build_spots/build_spot_base.png")
 const CANNON_MOUNT_TEXTURE: Texture2D = preload("res://assets/towers/cannon_mount_base.png")
 const BUILD_SPOT_REGION := Rect2(102, 46, 822.5, 490.5)
@@ -42,6 +43,12 @@ const EVOLUTIONS := {
 		{"id": "storm", "name": "风暴塔", "trait": "易伤25%·3秒", "color": Color("#d8aeff"),
 			"damage": 25.0, "interval": 0.8, "range": 240.0, "radius": 135.0, "speed": 420.0},
 	],
+	"lightning": [
+		{"id": "chain", "name": "连锁雷塔", "trait": "连锁至多8个", "color": Color("#b893ff"),
+			"damage": 58.0, "interval": 0.9, "range": 250.0, "targets": 8},
+		{"id": "thunder", "name": "雷暴塔", "trait": "高伤打击3个", "color": Color("#ffcf53"),
+			"damage": 108.0, "interval": 1.3, "range": 270.0, "targets": 3},
+	],
 }
 
 static var _tower_texture_cache: Dictionary = {}
@@ -68,7 +75,7 @@ var _entrance_points: PackedVector2Array = []
 var _attack_range_squared: float = 0.0
 
 static func prewarm_tower_textures() -> void:
-	for type: String in ["arrow", "cannon", "ice"]:
+	for type: String in EVOLUTIONS:
 		for level: int in range(1, 4):
 			var texture_path: String = _get_tower_texture_path_for(type, level)
 			if not texture_path.is_empty() and not _tower_texture_cache.has(texture_path):
@@ -95,11 +102,11 @@ func setup(type: String, data: TowerData) -> void:
 
 func get_damage() -> float:
 	var idx: int = mini(tower_level - 1, tower_data.damage.size() - 1)
-	return tower_data.damage[idx]
+	return GameManager.tower_damage(tower_data, idx)
 
 func get_attack_interval() -> float:
 	var idx: int = mini(tower_level - 1, tower_data.attack_interval.size() - 1)
-	return tower_data.attack_interval[idx]
+	return GameManager.attack_interval(tower_data, idx)
 
 func get_attack_range() -> float:
 	var idx: int = mini(tower_level - 1, tower_data.attack_range.size() - 1)
@@ -153,8 +160,11 @@ func preview_evolution(branch: int) -> TowerData:
 	data.damage[index] = choice.damage
 	data.attack_interval[index] = choice.interval
 	data.attack_range[index] = choice.range
-	data.splash_radius[index] = choice.radius
-	data.projectile_speed = choice.speed
+	if tower_type == "lightning":
+		data.chain_targets[index] = choice.targets
+	else:
+		data.splash_radius[index] = choice.radius
+		data.projectile_speed = choice.speed
 	_preview_radius = choice.range
 	queue_redraw()
 	return data
@@ -211,7 +221,7 @@ func _process(delta: float) -> void:
 		else:
 			_attack_timer = randf_range(NO_TARGET_SCAN_INTERVAL_MIN, NO_TARGET_SCAN_INTERVAL_MAX)
 
-func _find_target() -> void:
+func _find_target(exclude: Node2D = null) -> void:
 	_target = null
 	var spawner: Node = _find_spawner()
 	if not spawner:
@@ -226,7 +236,7 @@ func _find_target() -> void:
 		range_squared = attack_range * attack_range
 	
 	for monster in monsters:
-		if not is_instance_valid(monster) or not monster.is_targetable():
+		if monster == exclude or not is_instance_valid(monster) or not monster.is_targetable():
 			continue
 		var dist_squared: float = attack_origin.distance_squared_to(monster.global_position)
 		if dist_squared > range_squared:
@@ -260,7 +270,23 @@ func _find_spawner() -> Node:
 func _shoot() -> void:
 	if not _target or not is_instance_valid(_target):
 		return
-	
+	AudioManager.play_sfx("attack_" + tower_type)
+	if tower_type == "lightning":
+		var bolt := LIGHTNING.new()
+		_battle_root.add_child(bolt)
+		var origin := global_position + Vector2.UP * (47 + 3 * tower_level)
+		var color: Color = get_color() if evolution.is_empty() else evolution.color
+		bolt.strike(origin, _target, _spawner.get_all_monsters(), get_damage(), tower_data.chain_targets[tower_level - 1], color)
+		return
+	_fire_projectile()
+	if tower_type == "arrow" and GameManager.perks.has("split"):
+		var primary := _target
+		_find_target(primary)
+		if _target:
+			_fire_projectile()
+		_target = primary
+
+func _fire_projectile() -> void:
 	var projectile_start: Vector2 = _get_projectile_start_position()
 	_aim_sprite_from_position(_target.global_position, _get_attack_origin_global_position())
 	var projectile: Node2D = Node2D.new()
@@ -279,8 +305,6 @@ func _shoot() -> void:
 	)
 	var battle: Node = _battle_root if (_battle_root and is_instance_valid(_battle_root)) else get_tree().current_scene
 	battle.add_child(projectile)
-	
-	AudioManager.play_sfx("attack_" + tower_type)
 
 func _aim_sprite_at_position(target_position: Vector2) -> void:
 	_aim_sprite_from_position(target_position, _get_attack_origin_global_position())
@@ -489,6 +513,8 @@ static func _get_tower_texture_path_for(type: String, level: int) -> String:
 			return "res://assets/towers/cannon_tower_lv%d_transparent.png" % level
 		"ice":
 			return "res://assets/towers/ice_tower_lv%d.png_transparent.png" % level
+		"lightning":
+			return "res://assets/towers/lightning_tower_lv%d.png" % level
 		_:
 			return ""
 
@@ -498,6 +524,8 @@ func _get_tower_target_height() -> float:
 			return 52.0
 		"ice":
 			return 56.0
+		"lightning":
+			return 50.0 + 3.0 * tower_level
 		_:
 			return 58.0
 

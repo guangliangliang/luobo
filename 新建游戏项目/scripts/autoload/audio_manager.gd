@@ -13,6 +13,7 @@ const SFX_STREAM_PATHS: Dictionary = {
 	"attack_arrow": "res://assets/audio/sfx/attack_arrow.wav",
 	"attack_cannon": "res://assets/audio/sfx/attack_cannon.wav",
 	"attack_ice": "res://assets/audio/sfx/attack_ice.wav",
+	"attack_lightning": "res://assets/audio/sfx/attack_lightning.wav",
 	"monster_die": "res://assets/audio/sfx/monster_die.wav",
 	"monster_reach_end": "res://assets/audio/sfx/monster_reach_end.wav",
 	"wave_start": "res://assets/audio/sfx/wave_start.wav",
@@ -24,6 +25,7 @@ const SFX_MIN_INTERVALS: Dictionary = {
 	"attack_arrow": 45,
 	"attack_cannon": 60,
 	"attack_ice": 55,
+	"attack_lightning": 75,
 	"monster_die": 45,
 }
 const BGM_RECOVERY_CHECK_INTERVAL: float = 0.35

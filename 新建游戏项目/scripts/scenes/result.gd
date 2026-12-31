@@ -183,6 +183,7 @@ func _update_display() -> void:
 	var won: bool = _result_data.get("won", false)
 	var challenge: bool = _result_data.get("mode", GameManager.Mode.NORMAL) != GameManager.Mode.NORMAL
 	var show_review := not won and _result_data.has("wave_number")
+	var endless: bool = _result_data.get("mode") == GameManager.Mode.ENDLESS
 	var kills: int = _result_data.get("kill_count", 0)
 	var gold: int = _result_data.get("gold_earned", 0)
 	var level_id: int = _result_data.get("level_id", 1)
@@ -191,7 +192,10 @@ func _update_display() -> void:
 	if not title:
 		title = _find_child_recursive(self, "ResultTitle") as Label
 	if title:
-		if won:
+		if endless:
+			title.text = "无尽模式  ·  守住 %d 波" % maxi(0, _result_data.wave_number - 1)
+			title.add_theme_color_override("font_color", Color("#ffda73"))
+		elif won:
 			title.text = "%s  ·  挑战成功" % _result_data.mode_name if challenge else "胜利！"
 			title.add_theme_color_override("font_color", Color(1.0, 0.9, 0.36))
 		else:
@@ -202,13 +206,22 @@ func _update_display() -> void:
 
 	var stats: Label = _find_child_recursive(self, "StatsLabel") as Label
 	if stats:
-		if show_review:
+		if endless:
+			stats.text = "第 %d 波失守     击杀 %d 只     获得金币 %d" % [_result_data.wave_number, kills, gold]
+		elif show_review:
 			stats.text = "漏怪 %d 只     击杀 %d 只     获得金币 %d" % [_result_data.leak_count, kills, gold]
 		else:
 			stats.text = "击杀数量: %d\n获得金币: %d" % [kills, gold]
 
 	_defeat_panel.visible = show_review
-	if show_review:
+	if endless:
+		var formation := PackedStringArray()
+		var lineup: Dictionary = _result_data.get("lineup", {})
+		for type in lineup:
+			formation.append("%s ×%d" % [type, lineup[type]])
+		_defeat_summary.text = "最终阵容"
+		_defeat_tip.text = "未建造防御塔" if formation.is_empty() else "    ".join(formation)
+	elif show_review:
 		var monster := GameManager.get_monster_data(_result_data.leak_type)
 		var boss_leaks: int = _result_data.boss_leaks
 		var gold_left: int = _result_data.gold_left

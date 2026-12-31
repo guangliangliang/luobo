@@ -15,6 +15,7 @@ var _gold_label: Label
 var _health_box: HBoxContainer
 var _health_label: Label
 var _wave_label: Label
+var _perk_summary: Label
 var _wave_preview: HBoxContainer
 var _wave_info: Label
 var _enemy_row: HBoxContainer
@@ -37,6 +38,15 @@ func _ready() -> void:
 func _setup_ui() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	_perk_summary = _make_hud_label(Color("#ffdc85"))
+	_perk_summary.set_anchors_preset(PRESET_CENTER_BOTTOM)
+	_perk_summary.add_theme_font_size_override("font_size", 20)
+	_perk_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_perk_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_perk_summary.add_theme_stylebox_override("normal", _make_wood_sign_stylebox())
+	_perk_summary.hide()
+	add_child(_perk_summary)
 
 	var top_center: CenterContainer = CenterContainer.new()
 	top_center.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -221,7 +231,7 @@ func update_health(health: int) -> void:
 
 func update_wave(current: int, total: int) -> void:
 	if _wave_label:
-		_wave_label.text = "波次: %d/%d" % [current, total]
+		_wave_label.text = "无尽 第%d波" % current if total == 0 else "波次: %d/%d" % [current, total]
 
 func show_wave_preview(number: int, wave: WaveData, path_count: int, paths: Array[int]) -> void:
 	_health_box.hide()
@@ -315,6 +325,16 @@ func update_monster_count(_count: int) -> void:
 	pass
 
 func update_pause_button(is_paused: bool) -> void:
+	_perk_summary.visible = is_paused and not GameManager.perks.is_empty()
+	if _perk_summary.visible:
+		_perk_summary.text = preload("res://scripts/ui/perk_dialog.gd").summary()
+		var font := _perk_summary.get_theme_font("font")
+		var width := font.get_string_size(_perk_summary.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 56
+		var half := minf(width * 0.5, 364)
+		_perk_summary.offset_left = -half
+		_perk_summary.offset_right = half
+		_perk_summary.offset_top = -91 if width > 728 else -69
+		_perk_summary.offset_bottom = -18
 	_start_wave_btn.disabled = is_paused
 	if _pause_btn:
 		_pause_btn.text = "继续" if is_paused else "暂停"

@@ -6,6 +6,9 @@ const SKILL_NAMES := ["万箭齐发", "冰天雪地", "村民增援"]
 const COOLDOWNS := [24.0, 30.0, 28.0]
 const COLORS := [Color("#b94a1d"), Color("#197ba8"), Color("#26775a")]
 
+static func cooldown(id: int) -> float:
+	return COOLDOWNS[id] * (0.75 if GameManager.perks.has("tactics") else 1.0)
+
 var _buttons: Dictionary[int, Button] = {}
 var _remaining: Array[float] = [0.0, 0.0, 0.0]
 var _target := -1
@@ -89,7 +92,7 @@ func _draw_button(id: int) -> void:
 		button.draw_arc(center, 28, 0, TAU, 48, Color("#fff47b"), 3, true)
 	if _remaining[id] > 0:
 		button.draw_circle(center, 26, Color("#100f16c9"))
-		var progress: float = 1.0 - _remaining[id] / COOLDOWNS[id]
+		var progress: float = 1.0 - _remaining[id] / cooldown(id)
 		button.draw_arc(center, 26, -PI / 2, -PI / 2 + TAU * progress, 48, Color("#ffe294"), 3, true)
 		button.draw_string(font, Vector2(0, 42), str(ceili(_remaining[id])), HORIZONTAL_ALIGNMENT_CENTER, 108, 24)
 	var title: String = "取消施放" if selected else SKILL_NAMES[id]

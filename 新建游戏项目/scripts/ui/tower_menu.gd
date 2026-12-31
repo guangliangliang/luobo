@@ -187,6 +187,8 @@ func show_for_tower(tower: Node2D, _pos: Vector2) -> void:
 		names.append("溅射半径")
 	elif tower.tower_type == "ice":
 		names.append_array(PackedStringArray(["减速范围", "减速", "持续"]))
+	elif tower.tower_type == "lightning":
+		names.append("目标上限")
 	_stats.text = "\n".join(names)
 	_arrows.text = "→" + "\n→".repeat(names.size() - 1)
 	_base_height = 194 + names.size() * 30
@@ -213,15 +215,17 @@ func position_at_tower() -> void:
 
 func _stat_values(data: TowerData, index: int) -> String:
 	var values := PackedStringArray([
-		str(int(data.damage[index])),
+		str(int(GameManager.tower_damage(data, index))),
 		str(int(data.attack_range[index])),
-		"%.1f秒" % data.attack_interval[index],
+		"%.2f秒" % GameManager.attack_interval(data, index),
 	])
 	if data.tower_type == "cannon" or data.tower_type == "ice":
 		values.append(str(int(data.splash_radius[index])))
 	if data.tower_type == "ice":
 		values.append("%d%%" % roundi(data.slow_percent[index] * 100.0))
 		values.append("%.1f秒" % data.slow_duration[index])
+	elif data.tower_type == "lightning":
+		values.append("%d个" % data.chain_targets[index])
 	return "\n".join(values)
 
 func refresh_info() -> void:

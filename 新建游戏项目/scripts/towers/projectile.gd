@@ -117,14 +117,18 @@ func _hit() -> void:
 								monster.apply_weaken(0.25, _slow_duration)
 	elif _splash_radius > 0:
 		if spawner:
+			var killed := false
 			for monster in spawner.get_all_monsters():
 				if is_instance_valid(monster) and not monster.is_dead:
 					if monster.global_position.distance_squared_to(_impact_position) <= splash_radius_squared:
 						monster.take_damage(_damage)
+						killed = killed or monster.is_dead
 						if _branch == "fire" and not monster.is_dead:
 							monster.apply_burn(25.0, 3.0)
 						if _slow_percent > 0 and not monster.is_dead:
 							monster.apply_slow(_slow_percent, _slow_duration)
+			if killed and GameManager.perks.has("burst"):
+				spawner.burst(_impact_position, _damage * 0.5, Color("#ffaf48"))
 	else:
 		if _target and is_instance_valid(_target) and not _target.is_dead:
 			_target.take_damage(_damage)

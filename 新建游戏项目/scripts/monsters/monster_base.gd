@@ -221,6 +221,8 @@ func take_damage(amount: float) -> void:
 	if is_dead:
 		return
 	var previous_health := current_health
+	if is_boss:
+		amount *= 1.0 + 0.30 * GameManager.perks.get("hunt", 0)
 	var damage := roundi(amount * (1.0 + _weaken_percent))
 	var absorbed := mini(shield_health, damage)
 	shield_health -= absorbed

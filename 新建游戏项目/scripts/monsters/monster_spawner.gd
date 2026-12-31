@@ -20,6 +20,7 @@ var _path_nodes: Array[Path2D] = []
 var _level_data: LevelData
 var _all_spawned_emitted: bool = false
 var _summon_count := 0
+var _health_multiplier := 1.0
 
 func setup(level_data: LevelData) -> void:
 	_level_data = level_data
@@ -47,11 +48,13 @@ func _create_path_nodes() -> void:
 		add_child(path)
 		_path_nodes.append(path)
 
-func start_wave(wave_index: int) -> void:
-	if wave_index >= _level_data.waves.size():
-		return
+func start_wave(wave_index: int, wave: WaveData = null) -> void:
+	if not wave:
+		if wave_index >= _level_data.waves.size():
+			return
+		wave = _level_data.waves[wave_index]
 	_current_wave_index = wave_index
-	var wave: WaveData = _level_data.waves[wave_index]
+	_health_multiplier = wave.health_multiplier
 	_is_spawning = true
 	_all_spawned_emitted = false
 	_summon_count = 0
@@ -133,7 +136,8 @@ func _spawn_monster(monster_type: String, path_index: int, reward_multiplier: fl
 		_emit_monster_count_changed()
 		return
 	var wave_monster_data: MonsterData = monster_data.duplicate() as MonsterData
-	wave_monster_data.reward = maxi(0, int(round(float(monster_data.reward) * reward_multiplier)))
+	wave_monster_data.max_health = roundi(monster_data.max_health * _health_multiplier)
+	wave_monster_data.reward = GameManager.monster_reward(monster_data.reward, reward_multiplier)
 	
 	var follow: PathFollow2D = MONSTER_SCENE.instantiate()
 	var path: Path2D = _path_nodes[path_index]
@@ -141,6 +145,8 @@ func _spawn_monster(monster_type: String, path_index: int, reward_multiplier: fl
 	
 	follow.is_boss = is_boss
 	follow.setup(wave_monster_data, _level_data.path_points[path_index])
+	if GameManager.perks.has("shatter"):
+		follow.monster_died.connect(_on_frost_kill.bind(follow))
 	if summoner:
 		follow.progress = maxf(0.0, summoner.progress - 72.0)
 		summoner.show_summon()
@@ -153,6 +159,29 @@ func _spawn_monster(monster_type: String, path_index: int, reward_multiplier: fl
 	_active_monsters.append(follow)
 	follow.tree_exiting.connect(_on_monster_removed.bind(follow))
 	follow.monster_reached_end.connect(_on_monster_reached_end.bind(follow))
+
+func _on_frost_kill(_reward: int, monster: PathFollow2D) -> void:
+	if monster.slow_percent > 0.0:
+		# 让当前伤害先结算，避免碎冰连锁击杀时递归进入死亡逻辑。
+		burst.call_deferred(monster.global_position, 35.0, Color("#7de7ff"))
+
+func burst(center: Vector2, damage: float, color: Color) -> void:
+	var ring := Line2D.new()
+	ring.default_color = color
+	ring.width = 5
+	ring.closed = true
+	ring.z_index = 6
+	for i in 24:
+		ring.add_point(Vector2.from_angle(i * TAU / 24) * 90.0)
+	add_child(ring)
+	ring.global_position = center
+	var tween := ring.create_tween()
+	tween.tween_property(ring, "scale", Vector2.ONE, 0.22).from(Vector2.ONE * 0.1)
+	tween.parallel().tween_property(ring, "modulate:a", 0.0, 0.22)
+	tween.tween_callback(ring.queue_free)
+	for enemy in _active_monsters:
+		if not enemy.is_dead and center.distance_squared_to(enemy.global_position) <= 90.0 * 90.0:
+			enemy.take_damage(damage)
 
 func _on_summon_requested(leader: PathFollow2D, path_index: int) -> void:
 	if _summon_count >= MAX_SUMMONS_PER_WAVE or not _is_spawning or not GameManager.is_battle_active:

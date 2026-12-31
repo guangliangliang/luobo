@@ -56,6 +56,11 @@ func cancel_targeting() -> void:
 	_bar.set_target(-1)
 	queue_redraw()
 
+func shorten_cooldowns() -> void:
+	for id in GameManager.equipped_skills:
+		_cooldowns[id] *= 0.75
+		_bar.set_cooldown(id, _cooldowns[id])
+
 func _on_skill_pressed(id: int) -> void:
 	if not _active or get_tree().paused or _cooldowns[id] > 0.0:
 		return
@@ -125,7 +130,7 @@ func _aim_at(pos: Vector2) -> void:
 	queue_redraw()
 
 func _cast(id: int) -> void:
-	_cooldowns[id] = SKILL_BAR.COOLDOWNS[id]
+	_cooldowns[id] = SKILL_BAR.cooldown(id)
 	_bar.set_cooldown(id, _cooldowns[id])
 	match id:
 		0:

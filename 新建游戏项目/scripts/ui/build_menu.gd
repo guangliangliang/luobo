@@ -4,8 +4,8 @@ signal tower_selected(tower_type: String)
 signal preview_requested(tower_type: String)
 signal cancel_pressed
 
-const MENU_SIZE: Vector2 = Vector2(396, 280)
-const TOWER_TYPES: Array[String] = ["arrow", "cannon", "ice"]
+const MENU_SIZE: Vector2 = Vector2(408, 280)
+const TOWER_TYPES: Array[String] = ["arrow", "cannon", "ice", "lightning"]
 const GOLD_ICON: Texture2D = preload("res://assets/ui/icons/icon_gold.png")
 const ICON_CLOSE: Texture2D = preload("res://assets/ui/icons/icon_close.svg")
 
@@ -70,7 +70,7 @@ func _setup_ui() -> void:
 	var hbox: HBoxContainer = HBoxContainer.new()
 	hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	hbox.add_theme_constant_override("separation", 10)
+	hbox.add_theme_constant_override("separation", 8)
 	vbox.add_child(hbox)
 
 	for tower_type: String in TOWER_TYPES:
@@ -98,7 +98,7 @@ func _setup_ui() -> void:
 func _create_tower_button(tower_type: String, td: TowerData) -> Button:
 	var button: Button = Button.new()
 	button.text = ""
-	button.custom_minimum_size = Vector2(112, 146)
+	button.custom_minimum_size = Vector2(88, 146)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.focus_mode = Control.FOCUS_NONE
 	button.toggle_mode = true
@@ -113,10 +113,10 @@ func _create_tower_button(tower_type: String, td: TowerData) -> Button:
 
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	vbox.offset_left = 7
-	vbox.offset_top = 7
-	vbox.offset_right = -7
-	vbox.offset_bottom = -7
+	vbox.offset_left = 5
+	vbox.offset_top = 5
+	vbox.offset_right = -5
+	vbox.offset_bottom = -5
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_theme_constant_override("separation", 2)
@@ -133,7 +133,7 @@ func _create_tower_button(tower_type: String, td: TowerData) -> Button:
 
 	var icon: TextureRect = TextureRect.new()
 	icon.custom_minimum_size = Vector2(58, 54)
-	icon.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.texture = _load_tower_icon(tower_type)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -189,6 +189,8 @@ func _load_tower_icon(tower_type: String) -> Texture2D:
 			texture_path = "res://assets/towers/cannon_tower_lv1_transparent.png"
 		"ice":
 			texture_path = "res://assets/towers/ice_tower_lv1.png_transparent.png"
+		"lightning":
+			texture_path = "res://assets/towers/lightning_tower_lv1.png"
 		_:
 			return null
 	return load(texture_path) as Texture2D
@@ -206,6 +208,8 @@ func set_coverage(in_range: bool) -> void:
 func refresh_button_states() -> void:
 	var selected: TowerData = GameManager.get_tower_data(_selected_type)
 	_title.text = "%s  ·  射程 %d" % [selected.tower_name, selected.attack_range[0]]
+	if _selected_type == "lightning":
+		_title.text += "  ·  最多%d个目标" % selected.chain_targets[0]
 	var restriction: String = build_manager.build_restriction(_selected_type)
 	_confirm.disabled = not restriction.is_empty() or not _in_range or GameManager.current_gold < selected.cost
 	if not restriction.is_empty():
@@ -235,6 +239,8 @@ func _tower_name(tower_type: String) -> String:
 			return "炮塔"
 		"ice":
 			return "冰塔"
+		"lightning":
+			return "雷电塔"
 		_:
 			return tower_type
 
@@ -246,6 +252,8 @@ func _tower_role(tower_type: String) -> String:
 			return "范围"
 		"ice":
 			return "范围减速"
+		"lightning":
+			return "连锁伤害"
 		_:
 			return ""
 

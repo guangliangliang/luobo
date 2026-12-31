@@ -12,6 +12,7 @@ const WAVE_MANAGER_SCRIPT: GDScript = preload("res://scripts/battle/wave_manager
 const BUILD_MANAGER_SCRIPT: GDScript = preload("res://scripts/battle/build_manager.gd")
 const BATTLE_MANAGER_SCRIPT: GDScript = preload("res://scripts/battle/battle_manager.gd")
 const HUD_SCRIPT: GDScript = preload("res://scripts/ui/hud.gd")
+const PERK_DIALOG := preload("res://scripts/ui/perk_dialog.gd")
 const SKILL_BAR_SCRIPT := preload("res://scripts/ui/skill_bar.gd")
 const VILLAGE_SKILLS_SCRIPT := preload("res://scripts/battle/village_skills.gd")
 const BUILD_MENU_SCRIPT: GDScript = preload("res://scripts/ui/build_menu.gd")
@@ -32,6 +33,7 @@ var _build_mgr: Node
 var _battle_mgr: Node
 var _hud: Control
 var _skills: Node2D
+var _perk_dialog: Control
 var _challenge_label: Label
 var _build_menu: Control
 var _tower_menu: Control
@@ -70,9 +72,12 @@ func _ready() -> void:
 	_show_wave_preview()
 
 func _exit_tree() -> void:
+	get_tree().paused = false
 	Engine.time_scale = NORMAL_TIME_SCALE
 
 func _get_level_monster_types() -> Array:
+	if GameManager.mode == GameManager.Mode.ENDLESS:
+		return GameManager.monster_datas.keys()
 	var monster_types: Array = []
 	for wave: WaveData in _level_data.waves:
 		if wave.monster_type == "bandit_leader" and not monster_types.has("robber"):
@@ -420,6 +425,11 @@ func _create_ui() -> void:
 	dialog_canvas.add_child(_confirm_exit_level_dialog)
 	_confirm_exit_level_dialog.visible = false
 
+	_perk_dialog = PERK_DIALOG.new()
+	_perk_dialog.name = "PerkDialog"
+	dialog_canvas.add_child(_perk_dialog)
+	_perk_dialog.picked.connect(_on_perk_picked)
+
 func _connect_signals() -> void:
 	_hud.start_wave_pressed.connect(_on_start_wave_pressed)
 	_hud.pause_pressed.connect(_on_pause_pressed)
@@ -449,7 +459,8 @@ func _connect_signals() -> void:
 	GameManager.village_health_changed.connect(_on_village_health_changed)
 
 func _on_pause_pressed() -> void:
-	_toggle_pause()
+	if GameManager.is_battle_active:
+		_toggle_pause()
 
 func _on_speed_pressed() -> void:
 	_is_fast_speed = !_is_fast_speed
@@ -457,6 +468,8 @@ func _on_speed_pressed() -> void:
 	_hud.update_speed_button(_is_fast_speed)
 
 func _on_settings_pressed() -> void:
+	if not GameManager.is_battle_active:
+		return
 	if not _is_paused:
 		_toggle_pause()
 	_close_context_menus()
@@ -504,7 +517,7 @@ func _show_wave_preview() -> void:
 	if not GameManager.is_battle_active or not _wave_mgr.can_start_wave():
 		return
 	var index: int = _wave_mgr.get_current_wave_index() + 1
-	var wave: WaveData = _level_data.waves[index]
+	var wave: WaveData = _wave_mgr.get_next_wave()
 	var path_count := _level_data.path_points.size()
 	_incoming_paths = wave.get_path_indices(path_count)
 	_hud.show_wave_preview(index + 1, wave, path_count, _incoming_paths)
@@ -549,12 +562,25 @@ func _on_wave_started(_wave_index: int) -> void:
 	_hud.hide_wave_preview()
 	_update_hud()
 
-func _on_wave_completed(_wave_index: int) -> void:
+func _on_wave_completed(wave_index: int) -> void:
 	_skills.set_wave_active(false)
+	if not GameManager.is_battle_active or not _wave_mgr.can_start_wave():
+		return
+	if (wave_index + 1) % 3 == 0:
+		_close_context_menus()
+		get_tree().paused = true
+		_perk_dialog.show_choices(wave_index + 1, _build_mgr.get_built_towers())
+		return
+	_show_wave_preview()
+
+func _on_perk_picked(id: String) -> void:
+	if id == "tactics":
+		_skills.shorten_cooldowns()
+	get_tree().paused = _is_paused
 	_show_wave_preview()
 
 func _on_start_wave_pressed() -> void:
-	if _is_paused or not GameManager.is_battle_active or not _wave_mgr.can_start_wave():
+	if _is_paused or _perk_dialog.visible or not GameManager.is_battle_active or not _wave_mgr.can_start_wave():
 		return
 	if _seconds_left > 0:
 		GameManager.add_gold(EARLY_WAVE_GOLD)
@@ -562,7 +588,7 @@ func _on_start_wave_pressed() -> void:
 
 func _start_next_wave() -> void:
 	_wave_mgr.start_next_wave()
-	_spawner.start_wave(_wave_mgr.get_current_wave_index())
+	_spawner.start_wave(_wave_mgr.get_current_wave_index(), _wave_mgr.get_active_wave())
 
 func _on_build_preview(tower_type: String) -> void:
 	var covered: bool = _build_mgr.preview_tower(_selected_build_position, tower_type)
@@ -701,7 +727,7 @@ func _input(event: InputEvent) -> void:
 		_build_menu.show_at(get_canvas_transform() * _selected_build_position)
 
 func _is_blocking_dialog_open() -> bool:
-	return (_settings_dialog and _settings_dialog.visible) or (_level_info_dialog and _level_info_dialog.visible) or (_confirm_exit_level_dialog and _confirm_exit_level_dialog.visible)
+	return _perk_dialog.visible or (_settings_dialog and _settings_dialog.visible) or (_level_info_dialog and _level_info_dialog.visible) or (_confirm_exit_level_dialog and _confirm_exit_level_dialog.visible)
 
 func _hide_tower_range() -> void:
 	if _selected_tower and is_instance_valid(_selected_tower):
