@@ -2,6 +2,8 @@ extends Node2D
 
 signal tower_selected(tower: Node2D)
 
+enum TargetPriority { FIRST, HIGHEST_HEALTH, FASTEST }
+
 const PROJECTILE_SCRIPT: GDScript = preload("res://scripts/towers/projectile.gd")
 const BUILD_SPOT_TEXTURE: Texture2D = preload("res://assets/maps/build_spots/build_spot_base.png")
 const CANNON_MOUNT_TEXTURE: Texture2D = preload("res://assets/towers/cannon_mount_base.png")
@@ -27,9 +29,9 @@ static var _tower_visible_rect_cache: Dictionary = {}
 var tower_data: TowerData
 var tower_level: int = 1
 var tower_type: String = ""
+var target_priority: int = TargetPriority.FIRST
 var _attack_timer: float = 0.0
 var _target: Node2D = null
-var _range_circle_points: PackedVector2Array = []
 var _show_range: bool = false
 var _total_invested: int = 0
 var _battle_root: Node = null
@@ -63,7 +65,7 @@ func setup(type: String, data: TowerData) -> void:
 	if not GameManager.gold_changed.is_connected(_on_gold_changed):
 		GameManager.gold_changed.connect(_on_gold_changed)
 	_get_entrance_points()
-	_calculate_range_circle()
+	_update_attack_range()
 	set_process(true)
 	queue_redraw()
 	call_deferred("_set_initial_rotation")
@@ -114,7 +116,7 @@ func upgrade() -> void:
 		AudioManager.play_sfx("upgrade")
 		_update_sprite_texture()
 		_update_upgrade_icon()
-		_calculate_range_circle()
+		_update_attack_range()
 		queue_redraw()
 
 func sell() -> void:
@@ -132,14 +134,9 @@ func show_range(show: bool) -> void:
 	if is_inside_tree():
 		queue_redraw()
 
-func _calculate_range_circle() -> void:
-	_range_circle_points.clear()
-	var segments: int = 48
+func _update_attack_range() -> void:
 	var r: float = get_attack_range()
 	_attack_range_squared = r * r
-	for i in range(segments):
-		var angle: float = TAU * float(i) / float(segments)
-		_range_circle_points.append(Vector2(cos(angle), sin(angle)) * r)
 
 func _process(delta: float) -> void:
 	if not GameManager.is_battle_active:
@@ -160,6 +157,7 @@ func _find_target() -> void:
 	if not spawner:
 		return
 	var monsters: Array = spawner.get_all_monsters()
+	var best_score: float = -INF
 	var best_progress: float = -1.0
 	var attack_origin: Vector2 = _get_attack_origin_global_position()
 	var range_squared: float = _attack_range_squared
@@ -171,10 +169,19 @@ func _find_target() -> void:
 		if not is_instance_valid(monster) or monster.is_dead:
 			continue
 		var dist_squared: float = attack_origin.distance_squared_to(monster.global_position)
-		if dist_squared <= range_squared:
-			if monster.progress_ratio > best_progress:
-				best_progress = monster.progress_ratio
-				_target = monster
+		if dist_squared > range_squared:
+			continue
+		var progress: float = monster.progress_ratio
+		var score: float = progress
+		match target_priority:
+			TargetPriority.HIGHEST_HEALTH:
+				score = monster.current_health
+			TargetPriority.FASTEST:
+				score = monster.current_speed
+		if score > best_score or (score == best_score and progress > best_progress):
+			best_score = score
+			best_progress = progress
+			_target = monster
 
 func _get_initial_attack_delay() -> float:
 	return randf_range(0.0, minf(get_attack_interval(), INITIAL_ATTACK_STAGGER_MAX))
@@ -240,14 +247,23 @@ func _get_attack_origin_global_position() -> Vector2:
 
 func _draw() -> void:
 	if _show_range:
-		var range_points: PackedVector2Array = _get_range_circle_draw_points()
-		if range_points.size() >= 3:
-			draw_colored_polygon(range_points, Color(1, 1, 1, 0.1))
-			var outline_points := PackedVector2Array()
-			for point: Vector2 in range_points:
-				outline_points.append(point)
-			outline_points.append(outline_points[0])
-			draw_polyline(outline_points, Color(1, 1, 1, 0.3), 1.0)
+		var origin := get_attack_offset(tower_type)
+		var radius := get_attack_range()
+		var range_color := Color("#69ffcf")
+		var outline := Color(0, 0, 0, 0.45)
+		draw_circle(origin, radius, Color(range_color, 0.15))
+		draw_arc(origin, radius, 0, TAU, 96, outline, 6.0, true)
+		draw_arc(origin, radius, 0, TAU, 96, range_color, 3.0, true)
+		if can_upgrade():
+			var next_radius := tower_data.attack_range[tower_level]
+			var dashes := PackedVector2Array()
+			var dash_count := 40
+			var step := TAU / dash_count
+			for i in range(dash_count):
+				dashes.append(origin + Vector2.from_angle(i * step) * next_radius)
+				dashes.append(origin + Vector2.from_angle((i + 0.62) * step) * next_radius)
+			draw_multiline(dashes, outline, 6.0)
+			draw_multiline(dashes, Color("#ffdb70"), 3.0)
 	
 	if _sprite and _sprite.visible:
 		return
@@ -422,16 +438,6 @@ func _get_tower_base_anchor_position() -> Vector2:
 	if tower_type == "cannon":
 		return get_attack_offset(tower_type)
 	return Vector2(0, TOWER_BASE_ANCHOR_Y)
-
-func _get_range_circle_draw_points() -> PackedVector2Array:
-	if tower_type != "cannon":
-		return _range_circle_points
-	var offset: Vector2 = _get_tower_base_anchor_position()
-	var points := PackedVector2Array()
-	points.resize(_range_circle_points.size())
-	for i in range(_range_circle_points.size()):
-		points[i] = _range_circle_points[i] + offset
-	return points
 
 func is_click_in_area(click_pos: Vector2) -> bool:
 	var local_pos: Vector2 = to_local(click_pos)

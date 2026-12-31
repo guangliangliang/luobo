@@ -270,10 +270,16 @@ func _create_enemy_row(monster_type: String, monster_data: MonsterData) -> Contr
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hbox.add_child(info)
 
-	info.add_child(_create_item_name_label(_monster_display_name(monster_type, monster_data)))
-	info.add_child(_create_stat_label("生命 %d" % monster_data.max_health))
+	var is_boss := _level_data.is_boss_type(monster_type)
+	var title := _monster_display_name(monster_type, monster_data)
+	info.add_child(_create_item_name_label("首领 · " + title if is_boss else title))
+	info.add_child(_create_stat_label("生命 %d" % (monster_data.get_boss_health() if is_boss else monster_data.max_health)))
 	info.add_child(_create_stat_label("速度 %.0f  奖励 %s" % [monster_data.move_speed, _format_level_reward(monster_type, monster_data.reward)]))
-	info.add_child(_create_stat_label(_enemy_trait(monster_data)))
+	if is_boss:
+		var penalty := GameManager.config.monster_reach_penalty * MonsterData.BOSS_DAMAGE_MULTIPLIER
+		info.add_child(_create_stat_label("半血加速  村庄-%d" % penalty))
+	else:
+		info.add_child(_create_stat_label(_enemy_trait(monster_data)))
 	return row
 
 func _fill_map_panel(panel: PanelContainer) -> void:

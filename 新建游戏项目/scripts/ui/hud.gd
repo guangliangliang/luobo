@@ -17,6 +17,12 @@ var _wave_label: Label
 var _wave_preview: HBoxContainer
 var _wave_info: Label
 var _enemy_row: HBoxContainer
+var _boss_panel: VBoxContainer
+var _boss_title: Label
+var _boss_bars: HBoxContainer
+var _boss_count := 0
+var _boss_spawned := 0
+var _boss_remaining := 0
 var _start_wave_btn: Button
 var _pause_btn: Button
 var _speed_btn: Button
@@ -77,6 +83,19 @@ func _setup_ui() -> void:
 
 	_wave_label = _make_hud_label(Color.WHITE)
 	h_box.add_child(_wave_label)
+
+	_boss_panel = VBoxContainer.new()
+	_boss_panel.custom_minimum_size.x = 248
+	_boss_panel.add_theme_constant_override("separation", 3)
+	_boss_panel.hide()
+	h_box.add_child(_boss_panel)
+	_boss_title = _make_hud_label(Color("#ffdf82"))
+	_boss_title.add_theme_font_size_override("font_size", 20)
+	_boss_title.custom_minimum_size.y = 25
+	_boss_panel.add_child(_boss_title)
+	_boss_bars = HBoxContainer.new()
+	_boss_bars.add_theme_constant_override("separation", 3)
+	_boss_panel.add_child(_boss_bars)
 
 	_wave_preview = HBoxContainer.new()
 	_wave_preview.add_theme_constant_override("separation", 10)
@@ -214,12 +233,14 @@ func show_wave_preview(number: int, wave: WaveData, path_count: int, paths: Arra
 		route = "上路" if paths[0] == 0 else ("下路" if paths[0] == path_count - 1 else "中路")
 	_wave_info.text = "第%d波\n%s" % [number, ("首领 · " + route) if wave.is_boss else (route + "进攻")]
 	_wave_info.add_theme_color_override("font_color", Color("#ffcd64") if wave.is_boss else Color.WHITE)
-	_add_enemy(wave.monster_type, wave.count)
+	_boss_panel.hide()
+	_boss_count = wave.count if wave.is_boss else 0
+	_add_enemy(wave.monster_type, wave.count, wave.is_boss)
 	if wave.support_monster_type != "" and wave.support_count > 0:
 		_add_enemy(wave.support_monster_type, wave.support_count)
 	_start_wave_btn.text = "开始战斗"
 
-func _add_enemy(type: String, count: int) -> void:
+func _add_enemy(type: String, count: int, is_boss: bool = false) -> void:
 	var texture: Texture2D = load("res://assets/monsters/%s/%s_icon.png" % [type, type])
 	var icon := _make_hud_icon(texture)
 	icon.custom_minimum_size = Vector2(48, 48)
@@ -228,7 +249,13 @@ func _add_enemy(type: String, count: int) -> void:
 	var label := _make_hud_label(Color("#ffedbf"))
 	label.custom_minimum_size.x = 52
 	label.add_theme_font_size_override("font_size", 20)
-	label.text = "%s\nx%d" % [GameManager.get_monster_data(type).monster_name, count]
+	var enemy_name := GameManager.get_monster_data(type).monster_name
+	if is_boss:
+		var damage := GameManager.config.monster_reach_penalty * MonsterData.BOSS_DAMAGE_MULTIPLIER
+		label.text = "%s x%d\n半血加速  村庄-%d" % [enemy_name, count, damage]
+		label.add_theme_color_override("font_color", Color("#ffda77"))
+	else:
+		label.text = "%s\nx%d" % [enemy_name, count]
 	_enemy_row.add_child(label)
 
 func update_wave_countdown(seconds: int, bonus: int) -> void:
@@ -240,6 +267,48 @@ func hide_wave_preview() -> void:
 		child.queue_free()
 	_health_box.show()
 	_wave_label.show()
+	if _boss_count > 0:
+		_boss_spawned = 0
+		_boss_remaining = _boss_count
+		_boss_title.text = "首领即将来袭  x%d" % _boss_count
+		_boss_panel.show()
+		var background := StyleBoxFlat.new()
+		background.bg_color = Color("#381b17")
+		background.set_corner_radius_all(4)
+		background.set_border_width_all(1)
+		background.border_color = Color("#f6c76b")
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = Color("#ff5744")
+		fill.set_corner_radius_all(3)
+		for i in _boss_count:
+			var bar := ProgressBar.new()
+			bar.custom_minimum_size.y = 14
+			bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			bar.show_percentage = false
+			bar.add_theme_stylebox_override("background", background)
+			bar.add_theme_stylebox_override("fill", fill)
+			bar.modulate.a = 0.45
+			_boss_bars.add_child(bar)
+
+func on_boss_spawned(boss: PathFollow2D) -> void:
+	var bar := _boss_bars.get_child(_boss_spawned) as ProgressBar
+	_boss_spawned += 1
+	bar.modulate.a = 1.0
+	bar.max_value = boss.max_health
+	bar.value = boss.max_health
+	if _boss_spawned == 1:
+		_boss_title.text = "首领来袭  ·  %s" % boss.data.monster_name
+		_boss_title.modulate = Color("#ff7045")
+		_boss_title.create_tween().set_ignore_time_scale(true).tween_property(_boss_title, "modulate", Color.WHITE, 0.65)
+	boss.boss_health_changed.connect(func(health: int):
+		bar.value = health
+		if health == 0:
+			_boss_remaining -= 1
+			if _boss_remaining == 0:
+				_boss_panel.hide()
+				for segment in _boss_bars.get_children():
+					segment.queue_free()
+	)
 
 func update_monster_count(_count: int) -> void:
 	pass

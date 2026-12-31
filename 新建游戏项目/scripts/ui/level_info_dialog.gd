@@ -297,15 +297,20 @@ func _create_enemy_card(data: MonsterData) -> Control:
 	var title: Label = _make_title_label("%s  |  击败奖励 %s 金币" % [_monster_name(data.monster_type), _format_current_level_reward(data.monster_type, data.reward)])
 	vbox.add_child(title)
 
+	var is_boss := GameManager.get_level_data(GameManager.current_level_id).is_boss_type(data.monster_type)
+	var category := data.monster_category if data.monster_category != "" else "普通"
 	var stats: Label = _make_body_label("分类: %s    生命: %d    速度: %d    体型: %d" % [
-		data.monster_category if data.monster_category != "" else "普通",
-		data.max_health,
+		"首领" if is_boss else category,
+		data.get_boss_health() if is_boss else data.max_health,
 		int(data.move_speed),
 		int(data.body_radius)
 	])
 	vbox.add_child(stats)
 
 	var detail: Label = _make_body_label(_monster_description(data))
+	if is_boss:
+		var penalty := GameManager.config.monster_reach_penalty * MonsterData.BOSS_DAMAGE_MULTIPLIER
+		detail.text += "\n半血后速度提高%d%%，进入村庄造成%d点伤害。" % [MonsterData.BOSS_SPEED_BONUS_PERCENT, penalty]
 	vbox.add_child(detail)
 	return card
 

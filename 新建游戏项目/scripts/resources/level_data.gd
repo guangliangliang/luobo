@@ -14,3 +14,9 @@ extends Resource
 @export var bg_color: Color = Color(0.2, 0.35, 0.15)
 @export var path_color: Color = Color(0.55, 0.4, 0.25)
 @export var path_width: float = 50.0
+
+func is_boss_type(type: String) -> bool:
+	for wave in waves:
+		if wave.is_boss and wave.monster_type == type:
+			return true
+	return false

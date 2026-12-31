@@ -2,6 +2,7 @@
 
 signal monster_died(reward: int)
 signal monster_reached_end
+signal boss_health_changed(health: int)
 
 const DEATH_SMOKE_SHEET: Texture2D = preload("res://assets/effects/新建文件夹/death_smoke_sheet.png")
 const WALK_FRAME_COUNT: int = 4
@@ -25,6 +26,8 @@ var base_speed: float
 var current_speed: float
 var slow_timer: float = 0.0
 var slow_percent: float = 0.0
+var _slow_timers: Dictionary[float, float] = {}
+var is_boss: bool = false
 var is_dead: bool = false
 
 # 血条动画相关
@@ -41,7 +44,7 @@ const HEALTH_ANIMATION_DURATION = 0.25
 
 func setup(monster_data: MonsterData, _path_points: PackedVector2Array) -> void:
 	data = monster_data
-	max_health = data.max_health
+	max_health = data.get_boss_health() if is_boss else data.max_health
 	current_health = max_health
 	target_health = float(max_health)
 	health_animation_timer = 0.0
@@ -51,6 +54,8 @@ func setup(monster_data: MonsterData, _path_points: PackedVector2Array) -> void:
 	base_speed = data.move_speed
 	current_speed = base_speed
 	progress_ratio = 0.0
+	if is_boss:
+		scale = Vector2.ONE * 1.1
 	set_process(true)
 
 	if $MonsterSprite:
@@ -197,7 +202,14 @@ static func _get_sheet_frame_region(sheet: Texture2D, frame_index: int) -> Rect2
 func take_damage(amount: float) -> void:
 	if is_dead:
 		return
-	current_health -= int(amount)
+	var previous_health := current_health
+	current_health = maxi(0, current_health - int(amount))
+	if is_boss:
+		if previous_health * 2 > max_health and current_health * 2 <= max_health and current_health > 0:
+			base_speed = data.move_speed * (1.0 + MonsterData.BOSS_SPEED_BONUS_PERCENT / 100.0)
+			current_speed = base_speed * (1.0 - slow_percent)
+			$MonsterSprite.modulate = Color("#ffab85")
+		boss_health_changed.emit(current_health)
 	if current_health <= 0:
 		die()
 	is_health_animating = true
@@ -206,22 +218,29 @@ func take_damage(amount: float) -> void:
 	queue_redraw()
 
 func apply_slow(percent: float, duration: float) -> void:
-	if percent > slow_percent:
-		slow_percent = percent
-	slow_timer = duration
-	current_speed = base_speed * (1.0 - slow_percent)
-	queue_redraw()
+	_slow_timers[percent] = maxf(_slow_timers.get(percent, 0.0), duration)
+	_update_slow(0.0)
+
+func _update_slow(delta: float) -> void:
+	var strongest := 0.0
+	for percent: float in _slow_timers:
+		_slow_timers[percent] -= delta
+		if _slow_timers[percent] > 0.0:
+			strongest = maxf(strongest, percent)
+	slow_timer = _slow_timers.get(strongest, 0.0)
+	if strongest != slow_percent:
+		slow_percent = strongest
+		current_speed = base_speed * (1.0 - slow_percent)
+		queue_redraw()
+	if strongest == 0.0:
+		_slow_timers.clear()
 
 func _process(delta: float) -> void:
 	if is_dead:
 		return
 
 	if slow_timer > 0:
-		slow_timer -= delta
-		if slow_timer <= 0:
-			slow_percent = 0.0
-			current_speed = base_speed
-			queue_redraw()
+		_update_slow(delta)
 
 	_update_health_animation(delta)
 	
@@ -244,7 +263,9 @@ func _reached_end() -> void:
 	
 	AudioManager.play_sfx("monster_reach_end")
 	monster_reached_end.emit()
-	GameManager.take_village_damage(GameManager.config.monster_reach_penalty)
+	if is_boss:
+		boss_health_changed.emit(0)
+	GameManager.take_village_damage(GameManager.config.monster_reach_penalty * (MonsterData.BOSS_DAMAGE_MULTIPLIER if is_boss else 1))
 	
 	_spawn_reach_end_effect()
 	_play_reach_end_animation()
@@ -355,6 +376,16 @@ func _draw() -> void:
 
 	var bar_x = -bar_width / 2.0
 	var bar_rect = Rect2(bar_x, bar_y, bar_width, bar_height)
+
+	if is_boss:
+		var crown := PackedVector2Array([
+			Vector2(-10, bar_y - 13), Vector2(-4, bar_y - 8), Vector2(0, bar_y - 16),
+			Vector2(4, bar_y - 8), Vector2(10, bar_y - 13), Vector2(8, bar_y - 3),
+			Vector2(-8, bar_y - 3),
+		])
+		draw_colored_polygon(crown, Color("#ffcd48"))
+		crown.append(crown[0])
+		draw_polyline(crown, Color("#69350d"), 1.6, true)
 
 	# 低血量脉动效果
 	var pulse_intensity = 0.0

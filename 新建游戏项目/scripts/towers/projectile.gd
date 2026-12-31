@@ -24,7 +24,7 @@ static var _projectile_texture_cache: Dictionary = {}
 static var _hit_effect_frames_cache: Dictionary = {}
 static var _active_hit_effects: int = 0
 
-var _start_pos: Vector2
+var _impact_position: Vector2
 var _target: Node2D
 var _damage: float
 var _speed: float
@@ -44,8 +44,8 @@ static func prewarm_projectile_assets() -> void:
 
 func setup(start: Vector2, target: Node2D, damage: float, speed: float, tower_type: String, splash_radius: float = 0.0, slow_percent: float = 0.0, slow_duration: float = 0.0) -> void:
 	global_position = start
-	_start_pos = start
 	_target = target
+	_impact_position = target.global_position
 	_damage = damage
 	_speed = speed
 	_tower_type = tower_type
@@ -61,16 +61,18 @@ func _physics_process(delta: float) -> void:
 	if not _is_active:
 		return
 	
-	if not _target or not is_instance_valid(_target):
+	if is_instance_valid(_target):
+		_impact_position = _target.global_position
+	elif _tower_type != "cannon":
 		_miss()
 		return
 	
-	var direction: Vector2 = (_target.global_position - global_position).normalized()
+	var direction: Vector2 = (_impact_position - global_position).normalized()
 	if _sprite:
 		_sprite.rotation = direction.angle()
 	
 	var hit_distance: float = _speed * delta + 15.0
-	if global_position.distance_squared_to(_target.global_position) < hit_distance * hit_distance:
+	if global_position.distance_squared_to(_impact_position) < hit_distance * hit_distance:
 		_hit()
 		return
 	
@@ -92,19 +94,17 @@ func _hit() -> void:
 	
 	if _tower_type == "ice" and _splash_radius > 0:
 		if _target and is_instance_valid(_target) and not _target.is_dead:
-			var impact_position: Vector2 = _target.global_position
 			_target.take_damage(_damage)
 			if spawner and _slow_percent > 0:
 				for monster in spawner.get_all_monsters():
 					if is_instance_valid(monster) and not monster.is_dead:
-						if monster.global_position.distance_squared_to(impact_position) <= splash_radius_squared:
+						if monster.global_position.distance_squared_to(_impact_position) <= splash_radius_squared:
 							monster.apply_slow(_slow_percent, _slow_duration)
 	elif _splash_radius > 0:
-		if spawner and _target and is_instance_valid(_target):
-			var impact_position: Vector2 = _target.global_position
+		if spawner:
 			for monster in spawner.get_all_monsters():
 				if is_instance_valid(monster) and not monster.is_dead:
-					if monster.global_position.distance_squared_to(impact_position) <= splash_radius_squared:
+					if monster.global_position.distance_squared_to(_impact_position) <= splash_radius_squared:
 						monster.take_damage(_damage)
 						if _slow_percent > 0 and not monster.is_dead:
 							monster.apply_slow(_slow_percent, _slow_duration)
@@ -174,8 +174,7 @@ func _spawn_hit_effect() -> void:
 	var effect: AnimatedSprite2D = AnimatedSprite2D.new()
 	effect.sprite_frames = _get_effect_frames(_tower_type)
 	effect.animation = "hit"
-	var effect_position: Vector2 = _target.global_position if (_target and is_instance_valid(_target)) else global_position
-	effect.global_position = effect_position + HIT_EFFECT_OFFSET
+	effect.global_position = _impact_position + HIT_EFFECT_OFFSET
 	effect.scale = Vector2.ONE * _get_hit_effect_scale()
 	effect.z_index = 5
 	var root: Node = get_tree().current_scene

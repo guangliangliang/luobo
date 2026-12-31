@@ -405,6 +405,7 @@ func _connect_signals() -> void:
 	_tower_menu.cancel_pressed.connect(_on_cancel_tower_menu)
 	_build_mgr.tower_placed.connect(_on_tower_placed)
 	_spawner.monster_count_changed.connect(_on_monster_count_changed)
+	_spawner.boss_spawned.connect(_hud.on_boss_spawned)
 	_spawner.wave_complete.connect(_on_spawner_wave_complete)
 	_wave_mgr.wave_started.connect(_on_wave_started)
 	_wave_mgr.wave_completed.connect(_on_wave_completed)
@@ -542,11 +543,7 @@ func _on_upgrade_tower() -> void:
 		_suppress_tower_menu_gold_update = true
 		tower.upgrade()
 		_suppress_tower_menu_gold_update = false
-		if tower.can_upgrade() and GameManager.current_gold >= tower.get_upgrade_cost():
-			_tower_menu.refresh_info()
-		else:
-			_tower_menu.hide_menu()
-			_hide_tower_range()
+		_tower_menu.refresh_info()
 	_update_hud()
 
 func _on_sell_tower() -> void:
@@ -579,12 +576,12 @@ func _on_gold_changed(_new_gold: int) -> void:
 	if _build_menu and _build_menu.visible:
 		_build_menu.refresh_button_states()
 
-func _on_village_health_changed(_new_health: int) -> void:
+func _on_village_health_changed(new_health: int, damage: int) -> void:
 	if _hud:
-		_hud.update_health(_new_health)
+		_hud.update_health(new_health)
 	_update_village_health_marker()
-	if _game_started and _new_health < GameManager.max_village_health:
-		_on_monster_reach_end()
+	if _game_started and damage > 0:
+		_on_monster_reach_end(damage)
 
 func _on_tower_placed(_tower: Node2D, _spot_index: int) -> void:
 	_refresh_build_spot_markers()
@@ -673,10 +670,10 @@ func _refresh_build_spot_markers() -> void:
 
 var _screen_flash: ColorRect = null
 
-func _on_monster_reach_end() -> void:
+func _on_monster_reach_end(damage: int) -> void:
 	_village_shake()
 	_village_health_bar_flash()
-	_spawn_damage_popup()
+	_spawn_damage_popup(damage)
 	_screen_red_flash()
 
 func _village_shake() -> void:
@@ -708,13 +705,13 @@ func _set_village_health_bar_fill_style(style: StyleBoxFlat) -> void:
 	if _village_health_bar:
 		_village_health_bar.add_theme_stylebox_override("fill", style)
 
-func _spawn_damage_popup() -> void:
+func _spawn_damage_popup(damage: int) -> void:
 	var canvas: CanvasLayer = CanvasLayer.new()
 	canvas.layer = 50
 	add_child(canvas)
 	
 	var label: Label = Label.new()
-	label.text = "-1"
+	label.text = "-%d" % damage
 	label.add_theme_font_size_override("font_size", 48)
 	label.add_theme_color_override("font_color", Color(1.0, 0.3, 0.3))
 	label.add_theme_color_override("font_outline_color", Color(0.3, 0.05, 0.05))

@@ -3,6 +3,7 @@ extends Node2D
 signal all_monsters_spawned
 signal wave_complete
 signal monster_count_changed(count: int)
+signal boss_spawned(boss: PathFollow2D)
 
 const MONSTER_SCENE: PackedScene = preload("res://scenes/Monster.tscn")
 const MIN_SPAWN_INTERVAL := 0.18
@@ -61,15 +62,15 @@ func start_wave(wave_index: int) -> void:
 		var front_support_count: int = ceili(float(wave.support_count) * 0.5)
 		var back_support_count: int = wave.support_count - front_support_count
 		_append_spawn_entries(wave.support_monster_type, front_support_count, wave.support_spawn_interval, path_indices, wave.reward_multiplier)
-		_append_spawn_entries(wave.monster_type, wave.count, wave.spawn_interval, path_indices, wave.reward_multiplier)
+		_append_spawn_entries(wave.monster_type, wave.count, wave.spawn_interval, path_indices, wave.reward_multiplier, wave.is_boss)
 		_append_spawn_entries(wave.support_monster_type, back_support_count, wave.support_spawn_interval, path_indices, wave.reward_multiplier)
 	else:
-		_append_spawn_entries(wave.monster_type, wave.count, wave.spawn_interval, path_indices, wave.reward_multiplier)
+		_append_spawn_entries(wave.monster_type, wave.count, wave.spawn_interval, path_indices, wave.reward_multiplier, wave.is_boss)
 	
 	_spawn_timer = 0.0
 	_emit_monster_count_changed()
 
-func _append_spawn_entries(monster_type: String, count: int, interval: float, path_indices: Array[int], reward_multiplier: float) -> void:
+func _append_spawn_entries(monster_type: String, count: int, interval: float, path_indices: Array[int], reward_multiplier: float, is_boss: bool = false) -> void:
 	if count <= 0 or path_indices.is_empty():
 		return
 	for i in range(count):
@@ -78,6 +79,7 @@ func _append_spawn_entries(monster_type: String, count: int, interval: float, pa
 			"path_index": path_indices[i % path_indices.size()],
 			"interval": maxf(interval, MIN_SPAWN_INTERVAL),
 			"reward_multiplier": reward_multiplier,
+			"is_boss": is_boss,
 		})
 
 func get_active_count() -> int:
@@ -101,7 +103,7 @@ func _process(delta: float) -> void:
 	if _spawn_timer <= 0:
 		var info: Dictionary = _spawn_queue[_spawn_index]
 		_spawn_index += 1
-		_spawn_monster(info.monster_type, info.path_index, info.reward_multiplier)
+		_spawn_monster(info.monster_type, info.path_index, info.reward_multiplier, info.is_boss)
 		_emit_monster_count_changed()
 		if _get_remaining_spawn_count() > 0:
 			_spawn_timer = _spawn_queue[_spawn_index].interval
@@ -119,7 +121,7 @@ func _emit_all_spawned_once() -> void:
 	_all_spawned_emitted = true
 	all_monsters_spawned.emit()
 
-func _spawn_monster(monster_type: String, path_index: int, reward_multiplier: float) -> void:
+func _spawn_monster(monster_type: String, path_index: int, reward_multiplier: float, is_boss: bool = false) -> void:
 	if path_index >= _path_nodes.size():
 		_emit_monster_count_changed()
 		return
@@ -134,7 +136,10 @@ func _spawn_monster(monster_type: String, path_index: int, reward_multiplier: fl
 	var path: Path2D = _path_nodes[path_index]
 	path.add_child(follow)
 	
+	follow.is_boss = is_boss
 	follow.setup(wave_monster_data, _level_data.path_points[path_index])
+	if is_boss:
+		boss_spawned.emit(follow)
 	
 	_active_monsters.append(follow)
 	follow.tree_exiting.connect(_on_monster_removed.bind(follow))

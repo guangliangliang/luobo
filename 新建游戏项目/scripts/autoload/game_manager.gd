@@ -1,7 +1,7 @@
 extends Node
 
 signal gold_changed(new_gold: int)
-signal village_health_changed(new_health: int)
+signal village_health_changed(new_health: int, damage: int)
 signal game_won
 signal game_lost
 
@@ -84,7 +84,7 @@ func start_battle(level_id: int) -> void:
 	total_gold_earned = 0
 	is_battle_active = true
 	gold_changed.emit(current_gold)
-	village_health_changed.emit(village_health)
+	village_health_changed.emit(village_health, 0)
 
 func add_gold(amount: int, count_as_earned: bool = true) -> void:
 	current_gold += amount
@@ -103,7 +103,7 @@ func take_village_damage(amount: int) -> void:
 	if not is_battle_active:
 		return
 	village_health = max(0, village_health - amount)
-	village_health_changed.emit(village_health)
+	village_health_changed.emit(village_health, amount)
 	if village_health <= 0:
 		is_battle_active = false
 		game_lost.emit()
