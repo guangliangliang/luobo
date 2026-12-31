@@ -9,7 +9,6 @@ const BUTTON_PRESSED: Texture2D = preload("res://assets/ui/buttons/button_menu_p
 const TOWER_TYPES: Array[String] = ["arrow", "cannon", "ice"]
 const MAP_SOURCE_SIZE: Vector2 = Vector2(1280, 720)
 const CONTENT_MAX_WIDTH: float = 1180.0
-const CONTENT_MARGIN: float = 24.0
 const BACK_BUTTON_SIZE: Vector2 = Vector2(68, 68)
 const BACK_BUTTON_MARGIN: float = 22.0
 const DRAG_THRESHOLD: float = 8.0
@@ -31,8 +30,6 @@ func _ready() -> void:
 
 func _setup_ui() -> void:
 	anchors_preset = Control.PRESET_FULL_RECT
-	var viewport_size: Vector2 = get_viewport_rect().size
-	var horizontal_margin: float = maxf(CONTENT_MARGIN, (viewport_size.x - CONTENT_MAX_WIDTH) * 0.5)
 
 	var bg: TextureRect = TextureRect.new()
 	bg.texture = MENU_BG
@@ -47,10 +44,12 @@ func _setup_ui() -> void:
 	add_child(shade)
 
 	var root: VBoxContainer = VBoxContainer.new()
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.offset_left = horizontal_margin
+	root.anchor_left = 0.5
+	root.anchor_right = 0.5
+	root.anchor_bottom = 1.0
+	root.offset_left = -CONTENT_MAX_WIDTH * 0.5
 	root.offset_top = 18
-	root.offset_right = -horizontal_margin
+	root.offset_right = CONTENT_MAX_WIDTH * 0.5
 	root.offset_bottom = -18
 	root.add_theme_constant_override("separation", 12)
 	add_child(root)
@@ -102,7 +101,7 @@ func _setup_ui() -> void:
 	root.add_child(footer)
 
 	var start_btn: Button = Button.new()
-	start_btn.text = "开始战斗"
+	start_btn.text = "进入布阵"
 	start_btn.custom_minimum_size = Vector2(260, 76)
 	_apply_menu_button_style(start_btn, 24)
 	_apply_button_icon(start_btn, ICON_PLAY)

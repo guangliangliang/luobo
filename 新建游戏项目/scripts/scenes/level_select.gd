@@ -14,18 +14,26 @@ const LEVEL_TEXT_NORMAL: Color = Color(0.28, 0.12, 0.02)
 const LEVEL_TEXT_HOVER: Color = Color(0.18, 0.08, 0.01)
 const LEVEL_TEXT_SELECTED: Color = Color(0.72, 0.26, 0.02)
 const DRAG_THRESHOLD: float = 8.0
-const CONTENT_MAX_WIDTH: float = 1040.0
-const CONTENT_MARGIN: float = 24.0
+const PAGE_SWIPE_DISTANCE := 72.0
+const LEVELS_PER_PAGE := 3
+const CARD_WIDTH := 340
+const CARD_GAP := 18
+const PAGE_WIDTH := CARD_WIDTH * LEVELS_PER_PAGE + CARD_GAP * (LEVELS_PER_PAGE - 1)
 const BACK_BUTTON_SIZE: Vector2 = Vector2(68, 68)
 const BACK_BUTTON_MARGIN: float = 22.0
 
 var _level_buttons: Dictionary = {}
-var _level_scroll: ScrollContainer
+var _level_window: Control
+var _level_strip: HBoxContainer
+var _previous_btn: Button
+var _next_btn: Button
+var _page_label: Label
+var _page := 0
+var _slide: Tween
 var _dragging_levels: bool = false
 var _drag_start_x: float = 0.0
-var _drag_start_scroll: int = 0
+var _drag_start_offset: float = 0.0
 var _drag_moved: bool = false
-var _suppress_press_until_ms: int = 0
 
 func _ready() -> void:
 	AudioManager.play_bgm("menu")
@@ -33,8 +41,6 @@ func _ready() -> void:
 
 func _setup_ui() -> void:
 	anchors_preset = Control.PRESET_FULL_RECT
-	var viewport_size: Vector2 = get_viewport_rect().size
-	var horizontal_margin: float = maxf(CONTENT_MARGIN, (viewport_size.x - CONTENT_MAX_WIDTH) * 0.5)
 
 	var bg: TextureRect = TextureRect.new()
 	bg.texture = MENU_BG
@@ -50,9 +56,7 @@ func _setup_ui() -> void:
 
 	var center: VBoxContainer = VBoxContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.offset_left = horizontal_margin
 	center.offset_top = 20
-	center.offset_right = -horizontal_margin
 	center.offset_bottom = -20
 	center.add_theme_constant_override("separation", 10)
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -66,29 +70,38 @@ func _setup_ui() -> void:
 	logo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center.add_child(logo)
 
-	_level_scroll = ScrollContainer.new()
-	_level_scroll.custom_minimum_size = Vector2(0, 320)
-	_level_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_level_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	_level_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_level_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
-	center.add_child(_level_scroll)
-
-	var levels_hbox: HBoxContainer = HBoxContainer.new()
-	levels_hbox.custom_minimum_size = Vector2(0, 280)
-	levels_hbox.add_theme_constant_override("separation", 18)
-	levels_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	_level_scroll.add_child(levels_hbox)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	center.add_child(row)
+	_previous_btn = _page_button(-1)
+	row.add_child(_previous_btn)
+	_level_window = Control.new()
+	_level_window.custom_minimum_size = Vector2(PAGE_WIDTH, 280)
+	_level_window.clip_contents = true
+	row.add_child(_level_window)
+	_next_btn = _page_button(1)
+	row.add_child(_next_btn)
+	_level_strip = HBoxContainer.new()
+	_level_strip.add_theme_constant_override("separation", 0)
+	_level_window.add_child(_level_strip)
 
 	var level_ids: Array = GameManager.level_datas.keys()
 	level_ids.sort()
+	var levels_hbox: HBoxContainer
 	for level_id: int in level_ids:
 		var level_data: LevelData = GameManager.get_level_data(level_id)
 		if not level_data:
 			continue
+		if _level_buttons.size() % LEVELS_PER_PAGE == 0:
+			levels_hbox = HBoxContainer.new()
+			levels_hbox.custom_minimum_size = _level_window.custom_minimum_size
+			levels_hbox.add_theme_constant_override("separation", CARD_GAP)
+			levels_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+			_level_strip.add_child(levels_hbox)
 		var btn: Button = Button.new()
 		btn.text = ""
-		btn.custom_minimum_size = Vector2(340, 260)
+		btn.custom_minimum_size = Vector2(CARD_WIDTH, 260)
 		_apply_level_button_style(btn)
 		btn.pressed.connect(_on_level_pressed.bind(level_id))
 		
@@ -120,8 +133,73 @@ func _setup_ui() -> void:
 		levels_hbox.add_child(btn)
 		_level_buttons[level_id] = btn
 
+	_page_label = Label.new()
+	_page_label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_page_label.custom_minimum_size = Vector2(126, 48)
+	_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_page_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_page_label.add_theme_font_size_override("font_size", 26)
+	_page_label.add_theme_color_override("font_color", Color("#ffebad"))
+	var plate := StyleBoxFlat.new()
+	plate.bg_color = Color("#381b09ed")
+	plate.border_color = Color("#ca8f43")
+	plate.set_border_width_all(2)
+	plate.set_corner_radius_all(24)
+	_page_label.add_theme_stylebox_override("normal", plate)
+	center.add_child(_page_label)
+	_page = maxi(0, level_ids.find(GameManager.current_level_id)) / LEVELS_PER_PAGE
+	_level_strip.position.x = -_page * PAGE_WIDTH
+	_turn_page(0)
 	add_child(_create_back_icon_button("返回菜单"))
 	_update_buttons()
+
+func _page_button(direction: int) -> Button:
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(76, 76)
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	button.focus_mode = Control.FOCUS_NONE
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("#784017")
+		if state == "hover":
+			style.bg_color = Color("#a15b1e")
+		elif state == "pressed":
+			style.bg_color = Color("#4a240d")
+		style.border_color = Color("#ffda74")
+		style.set_border_width_all(4)
+		style.set_corner_radius_all(38)
+		style.shadow_color = Color("#301604bb")
+		style.shadow_size = 4
+		style.shadow_offset = Vector2(0, 3)
+		button.add_theme_stylebox_override(state, style)
+	var arrow := Line2D.new()
+	arrow.position = button.custom_minimum_size * 0.5
+	arrow.points = PackedVector2Array([Vector2(-8, -16), Vector2(9, 0), Vector2(-8, 16)])
+	arrow.scale.x = direction
+	arrow.width = 9
+	arrow.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	arrow.end_cap_mode = Line2D.LINE_CAP_ROUND
+	arrow.joint_mode = Line2D.LINE_JOINT_ROUND
+	arrow.default_color = Color("#ffe590")
+	arrow.antialiased = true
+	button.add_child(arrow)
+	button.pressed.connect(_turn_page.bind(direction))
+	return button
+
+func _turn_page(direction: int) -> void:
+	var count := _level_strip.get_child_count()
+	_page = clampi(_page + direction, 0, count - 1)
+	_page_label.text = "%d / %d" % [_page + 1, count]
+	_previous_btn.disabled = _page == 0
+	_next_btn.disabled = _page == count - 1
+	for button in [_previous_btn, _next_btn]:
+		button.modulate = Color(0.65, 0.65, 0.65, 0.65) if button.disabled else Color.WHITE
+	if _slide and _slide.is_running():
+		_slide.kill()
+	var offset := -_page * PAGE_WIDTH
+	if _level_strip.position.x != offset:
+		_slide = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_slide.tween_property(_level_strip, "position:x", float(offset), 0.18)
 
 func _create_back_icon_button(tooltip: String) -> Button:
 	var button: Button = Button.new()
@@ -231,49 +309,37 @@ func _update_buttons() -> void:
 			btn.modulate = Color.WHITE
 
 func _input(event: InputEvent) -> void:
-	if not _level_scroll:
+	if event is InputEventMouseButton and event.button_index != MOUSE_BUTTON_LEFT:
 		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		var mouse_event: InputEventMouseButton = event as InputEventMouseButton
-		if mouse_event.pressed and _level_scroll.get_global_rect().has_point(mouse_event.position):
+	if (event is InputEventScreenTouch or event is InputEventScreenDrag) and event.index != 0:
+		return
+	if event is InputEventMouseButton or event is InputEventScreenTouch:
+		if event.pressed:
+			if _dragging_levels or not _level_window.get_global_rect().has_point(event.position):
+				return
 			_dragging_levels = true
-			_drag_moved = false
-			_drag_start_x = mouse_event.position.x
-			_drag_start_scroll = _level_scroll.scroll_horizontal
-		elif not mouse_event.pressed and _dragging_levels:
+			_drag_start_x = event.position.x
+			_drag_start_offset = _level_strip.position.x
+			_drag_moved = _slide != null and _slide.is_running()
 			if _drag_moved:
-				_suppress_press_until_ms = Time.get_ticks_msec() + 160
+				_slide.kill()
+		elif _dragging_levels:
 			_dragging_levels = false
-	elif event is InputEventMouseMotion and _dragging_levels:
-		var motion_event: InputEventMouseMotion = event as InputEventMouseMotion
-		var delta_x: float = motion_event.position.x - _drag_start_x
+			var distance: float = _drag_start_x - event.position.x
+			_drag_moved = _drag_moved or absf(distance) > DRAG_THRESHOLD
+			if _drag_moved:
+				_turn_page(int(signf(distance)) if absf(distance) >= PAGE_SWIPE_DISTANCE else 0)
+	elif _dragging_levels and (event is InputEventMouseMotion or event is InputEventScreenDrag):
+		var delta_x: float = event.position.x - _drag_start_x
 		if absf(delta_x) > DRAG_THRESHOLD:
 			_drag_moved = true
 		if _drag_moved:
-			_level_scroll.scroll_horizontal = max(0, _drag_start_scroll - int(delta_x))
-			accept_event()
-	elif event is InputEventScreenTouch:
-		var touch_event: InputEventScreenTouch = event as InputEventScreenTouch
-		if touch_event.pressed and _level_scroll.get_global_rect().has_point(touch_event.position):
-			_dragging_levels = true
-			_drag_moved = false
-			_drag_start_x = touch_event.position.x
-			_drag_start_scroll = _level_scroll.scroll_horizontal
-		elif not touch_event.pressed and _dragging_levels:
-			if _drag_moved:
-				_suppress_press_until_ms = Time.get_ticks_msec() + 160
-			_dragging_levels = false
-	elif event is InputEventScreenDrag and _dragging_levels:
-		var drag_event: InputEventScreenDrag = event as InputEventScreenDrag
-		var delta_touch_x: float = drag_event.position.x - _drag_start_x
-		if absf(delta_touch_x) > DRAG_THRESHOLD:
-			_drag_moved = true
-		if _drag_moved:
-			_level_scroll.scroll_horizontal = max(0, _drag_start_scroll - int(delta_touch_x))
-			accept_event()
+			var first := -mini(_page + 1, _level_strip.get_child_count() - 1) * PAGE_WIDTH
+			var last := -maxi(_page - 1, 0) * PAGE_WIDTH
+			_level_strip.position.x = clampf(_drag_start_offset + delta_x, first, last)
 
 func _on_level_pressed(level_id: int) -> void:
-	if Time.get_ticks_msec() < _suppress_press_until_ms:
+	if _drag_moved:
 		return
 	GameManager.current_level_id = level_id
 	get_tree().call_deferred("change_scene_to_packed", LEVEL_PREVIEW_SCENE)

@@ -7,6 +7,9 @@ const BUTTON_HOVER: Texture2D = preload("res://assets/ui/buttons/button_menu_hov
 const BUTTON_PRESSED: Texture2D = preload("res://assets/ui/buttons/button_menu_pressed_cropped.png")
 
 var _result_data: Dictionary = {}
+var _defeat_panel: PanelContainer
+var _defeat_summary: Label
+var _defeat_tip: Label
 
 func _ready() -> void:
 	_result_data = GameManager.last_result
@@ -74,6 +77,33 @@ func _setup_ui() -> void:
 	stats.add_theme_constant_override("shadow_offset_y", 2)
 	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	center.add_child(stats)
+
+	_defeat_panel = PanelContainer.new()
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color("#352014ed")
+	panel_style.border_color = Color("#d49a49")
+	panel_style.set_border_width_all(2)
+	panel_style.set_corner_radius_all(12)
+	panel_style.set_content_margin_all(14)
+	_defeat_panel.add_theme_stylebox_override("panel", panel_style)
+	center.add_child(_defeat_panel)
+
+	var details := VBoxContainer.new()
+	details.add_theme_constant_override("separation", 6)
+	_defeat_panel.add_child(details)
+
+	_defeat_summary = Label.new()
+	_defeat_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_defeat_summary.add_theme_font_size_override("font_size", 24)
+	_defeat_summary.add_theme_color_override("font_color", Color("#ffcd64"))
+	details.add_child(_defeat_summary)
+
+	_defeat_tip = Label.new()
+	_defeat_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_defeat_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_defeat_tip.add_theme_font_size_override("font_size", 25)
+	_defeat_tip.add_theme_color_override("font_color", Color("#fff4dc"))
+	details.add_child(_defeat_tip)
 
 	var spacer: Control = Control.new()
 	spacer.custom_minimum_size = Vector2(0, 6)
@@ -151,6 +181,7 @@ func _add_button_texture_background(button: Button) -> void:
 
 func _update_display() -> void:
 	var won: bool = _result_data.get("won", false)
+	var show_review := not won and _result_data.has("wave_number")
 	var kills: int = _result_data.get("kill_count", 0)
 	var gold: int = _result_data.get("gold_earned", 0)
 	var level_id: int = _result_data.get("level_id", 1)
@@ -163,12 +194,37 @@ func _update_display() -> void:
 			title.text = "胜利！"
 			title.add_theme_color_override("font_color", Color(1.0, 0.9, 0.36))
 		else:
-			title.text = "失败"
+			title.text = "第 %d / %d 波防守失败" % [_result_data.wave_number, _result_data.total_waves] if show_review else "失败"
 			title.add_theme_color_override("font_color", Color(1.0, 0.42, 0.32))
 
 	var stats: Label = _find_child_recursive(self, "StatsLabel") as Label
 	if stats:
-		stats.text = "击杀数量: %d\n获得金币: %d" % [kills, gold]
+		if show_review:
+			stats.text = "漏怪 %d 只     击杀 %d 只     获得金币 %d" % [_result_data.leak_count, kills, gold]
+		else:
+			stats.text = "击杀数量: %d\n获得金币: %d" % [kills, gold]
+
+	_defeat_panel.visible = show_review
+	if show_review:
+		var monster := GameManager.get_monster_data(_result_data.leak_type)
+		var boss_leaks: int = _result_data.boss_leaks
+		var gold_left: int = _result_data.gold_left
+		_defeat_summary.text = "漏怪最多的是%s" % monster.monster_name
+		if boss_leaks > 0:
+			_defeat_summary.text += "   ·   漏过首领 %d 只" % boss_leaks
+		_defeat_summary.text += "   ·   剩余金币 %d" % gold_left
+		if boss_leaks > 0:
+			_defeat_tip.text = "首领进村扣双倍生命。让冰冻塔和箭塔覆盖同一段路。"
+		elif monster.move_speed >= 125.0:
+			var ice_cost := GameManager.get_tower_data("ice").cost
+			if gold_left >= ice_cost:
+				_defeat_tip.text = "下次用 %d 金币在弯道建冰冻塔，给箭塔争取时间。" % ice_cost
+			else:
+				_defeat_tip.text = "在箭塔射程内用冰冻塔减速，拦住跑得快的敌人。"
+		elif monster.max_health >= 120:
+			_defeat_tip.text = "敌人血厚，优先升级能覆盖两段路的箭塔。"
+		else:
+			_defeat_tip.text = "在弯道用冰冻塔减速，再用炮塔同时打击多个敌人。"
 
 	var next_btn: Button = _find_child_recursive(self, "NextBtn") as Button
 	if next_btn:

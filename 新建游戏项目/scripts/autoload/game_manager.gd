@@ -18,6 +18,8 @@ var kill_count: int = 0
 var total_gold_earned: int = 0
 var is_battle_active: bool = false
 var last_result: Dictionary = {}
+var _leaks_by_type: Dictionary[String, int] = {}
+var _boss_leaks := 0
 
 func _ready() -> void:
 	_load_configs()
@@ -82,6 +84,8 @@ func start_battle(level_id: int) -> void:
 	max_village_health = level.village_health
 	kill_count = 0
 	total_gold_earned = 0
+	_leaks_by_type.clear()
+	_boss_leaks = 0
 	is_battle_active = true
 	gold_changed.emit(current_gold)
 	village_health_changed.emit(village_health, 0)
@@ -99,16 +103,23 @@ func spend_gold(amount: int) -> bool:
 	gold_changed.emit(current_gold)
 	return true
 
-func take_village_damage(amount: int) -> void:
+func on_monster_reached_end(monster_type: String, is_boss: bool) -> void:
 	if not is_battle_active:
 		return
-	village_health = max(0, village_health - amount)
+	_leaks_by_type[monster_type] = _leaks_by_type.get(monster_type, 0) + 1
+	var amount := config.monster_reach_penalty
+	if is_boss:
+		_boss_leaks += 1
+		amount *= MonsterData.BOSS_DAMAGE_MULTIPLIER
+	village_health = maxi(0, village_health - amount)
 	village_health_changed.emit(village_health, amount)
 	if village_health <= 0:
 		is_battle_active = false
 		game_lost.emit()
 
 func on_monster_killed(reward: int) -> void:
+	if not is_battle_active:
+		return
 	kill_count += 1
 	add_gold(reward)
 
@@ -121,13 +132,31 @@ func get_monster_data(type: String) -> MonsterData:
 func get_level_data(id: int) -> LevelData:
 	return level_datas.get(id) as LevelData
 
-func set_result(won: bool, level_id: int) -> void:
+func set_result(won: bool, level_id: int, wave_number: int) -> void:
 	last_result = {
 		"won": won,
 		"kill_count": kill_count,
 		"gold_earned": total_gold_earned,
 		"level_id": level_id,
 	}
+	if not won:
+		var leak_count := 0
+		var leak_type := ""
+		var most_leaks := 0
+		for type in _leaks_by_type:
+			var count := _leaks_by_type[type]
+			leak_count += count
+			if count > most_leaks:
+				most_leaks = count
+				leak_type = type
+		last_result.merge({
+			"wave_number": wave_number,
+			"total_waves": get_level_data(level_id).waves.size(),
+			"leak_count": leak_count,
+			"leak_type": leak_type,
+			"boss_leaks": _boss_leaks,
+			"gold_left": current_gold,
+		})
 
 func get_upgrade_cost(tower_type: String, current_level: int) -> int:
 	var td: TowerData = get_tower_data(tower_type)

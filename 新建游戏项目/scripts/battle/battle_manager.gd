@@ -22,7 +22,6 @@ func _on_all_waves_completed() -> void:
 	GameManager.is_battle_active = false
 	AudioManager.play_bgm("victory", true)
 	AudioManager.play_sfx("victory")
-	await get_tree().create_timer(1.5).timeout
 	_show_result(true)
 
 func _on_game_lost() -> void:
@@ -31,13 +30,13 @@ func _on_game_lost() -> void:
 	_result_shown = true
 	AudioManager.play_bgm("defeat", true)
 	AudioManager.play_sfx("defeat")
-	await get_tree().create_timer(1.5).timeout
 	_show_result(false)
 
 func _show_result(won: bool) -> void:
+	GameManager.set_result(won, _level_data.level_id, _wave_mgr.get_current_wave())
+	await get_tree().create_timer(1.5).timeout
 	if won:
 		SaveManager.unlock_next_level(_level_data.level_id)
 	SaveManager.update_best_score(GameManager.kill_count * 10 + GameManager.total_gold_earned)
-	GameManager.set_result(won, _level_data.level_id)
 	GameManager.is_battle_active = false
 	get_tree().call_deferred("change_scene_to_file", "res://scenes/Result.tscn")

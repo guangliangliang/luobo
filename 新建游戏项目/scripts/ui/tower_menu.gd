@@ -161,14 +161,16 @@ func show_for_tower(tower: Node2D, _pos: Vector2) -> void:
 	_arrows.text = "→" + "\n→".repeat(names.size() - 1)
 	size = Vector2(396, 194 + names.size() * 30)
 	refresh_info()
+	position_at_tower()
+	visible = true
 
-	var center := tower.get_global_transform_with_canvas().origin
+func position_at_tower() -> void:
+	var center := _tower.get_global_transform_with_canvas().origin
 	var viewport := get_viewport_rect().size
-	var gap: float = tower.tower_data.attack_range.back() + 12.0
+	var gap: float = _tower.tower_data.attack_range.back() + 12.0
 	var x := center.x + gap if center.x < viewport.x * 0.5 else center.x - gap - size.x
 	position.x = clampf(x, 10, viewport.x - size.x - 10)
 	position.y = clampf(center.y - size.y * 0.5, 100, viewport.y - size.y - 10)
-	visible = true
 
 func _stat_values(data: TowerData, index: int) -> String:
 	var values := PackedStringArray([

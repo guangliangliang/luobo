@@ -10,6 +10,7 @@ const ICON_PLAY: Texture2D = preload("res://assets/ui/icons/icon_play.svg")
 const ICON_SETTINGS: Texture2D = preload("res://assets/ui/icons/icon_settings.svg")
 const ICON_HEALTH: Texture2D = preload("res://assets/ui/icons/icon_health.png")
 
+var sign_panel: PanelContainer
 var _gold_label: Label
 var _health_box: HBoxContainer
 var _health_label: Label
@@ -45,7 +46,7 @@ func _setup_ui() -> void:
 	top_center.z_index = 100
 	add_child(top_center)
 
-	var sign_panel: PanelContainer = PanelContainer.new()
+	sign_panel = PanelContainer.new()
 	sign_panel.add_theme_stylebox_override("panel", _make_wood_sign_stylebox())
 	sign_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_center.add_child(sign_panel)
@@ -110,7 +111,7 @@ func _setup_ui() -> void:
 	_enemy_row.add_theme_constant_override("separation", 6)
 	_wave_preview.add_child(_enemy_row)
 
-	_start_wave_btn = _make_hud_button("开始战斗")
+	_start_wave_btn = _make_hud_button("开始迎敌")
 	_start_wave_btn.flat = false
 	_start_wave_btn.custom_minimum_size = Vector2(152, 54)
 	_start_wave_btn.add_theme_font_size_override("font_size", 20)
@@ -238,7 +239,7 @@ func show_wave_preview(number: int, wave: WaveData, path_count: int, paths: Arra
 	_add_enemy(wave.monster_type, wave.count, wave.is_boss)
 	if wave.support_monster_type != "" and wave.support_count > 0:
 		_add_enemy(wave.support_monster_type, wave.support_count)
-	_start_wave_btn.text = "开始战斗"
+	_start_wave_btn.text = "开始迎敌"
 
 func _add_enemy(type: String, count: int, is_boss: bool = false) -> void:
 	var texture: Texture2D = load("res://assets/monsters/%s/%s_icon.png" % [type, type])

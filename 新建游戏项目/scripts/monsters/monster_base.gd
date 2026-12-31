@@ -265,7 +265,7 @@ func _reached_end() -> void:
 	monster_reached_end.emit()
 	if is_boss:
 		boss_health_changed.emit(0)
-	GameManager.take_village_damage(GameManager.config.monster_reach_penalty * (MonsterData.BOSS_DAMAGE_MULTIPLIER if is_boss else 1))
+	GameManager.on_monster_reached_end(data.monster_type, is_boss)
 	
 	_spawn_reach_end_effect()
 	_play_reach_end_animation()

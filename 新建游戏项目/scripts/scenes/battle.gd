@@ -37,6 +37,7 @@ var _seconds_left: int = 0
 var _incoming_paths: Array[int] = []
 var _selected_build_position: Vector2 = Vector2.ZERO
 var _map_drawer: Node2D
+var _background: Sprite2D
 var _village_drawer: Node2D
 var _village_health_label: Label
 var _village_health_bar: ProgressBar
@@ -60,6 +61,7 @@ func _ready() -> void:
 	TOWER_SCRIPT.prewarm_tower_textures()
 	PROJECTILE_SCRIPT.prewarm_projectile_assets()
 	_create_battle_scene()
+	get_viewport().size_changed.connect(_fit_battle_view, CONNECT_DEFERRED)
 	AudioManager.play_bgm("battle")
 	GameManager.start_battle(GameManager.current_level_id)
 	_show_wave_preview()
@@ -93,14 +95,21 @@ func _create_map() -> void:
 	_draw_village()
 
 func _draw_background() -> void:
-	var bg_sprite: Sprite2D = Sprite2D.new()
-	var bg_texture: Texture2D = _get_level_background_texture()
-	var viewport_size: Vector2 = get_viewport_rect().size
-	bg_sprite.texture = bg_texture
-	bg_sprite.centered = false
-	bg_sprite.scale = Vector2(viewport_size.x / bg_texture.get_width(), viewport_size.y / bg_texture.get_height())
-	bg_sprite.z_index = -10
-	_map_drawer.add_child(bg_sprite)
+	_background = Sprite2D.new()
+	_background.texture = _get_level_background_texture()
+	_background.position = $Camera2D.position
+	_background.z_index = -10
+	_map_drawer.add_child(_background)
+	_fit_battle_view()
+
+func _fit_battle_view() -> void:
+	$Camera2D.force_update_scroll()
+	var ratio := get_viewport_rect().size / _background.texture.get_size()
+	_background.scale = Vector2.ONE * maxf(ratio.x, ratio.y)
+	if _build_menu and _build_menu.visible:
+		_build_menu.position_at(get_canvas_transform() * _selected_build_position)
+	if _tower_menu and _tower_menu.visible:
+		_tower_menu.position_at_tower()
 
 func _draw_paths() -> void:
 	for path_points: PackedVector2Array in _level_data.path_points:
@@ -629,15 +638,18 @@ func _input(event: InputEvent) -> void:
 		_hide_tower_range()
 		_tower_menu.hide_menu()
 	
+	if _hud.sign_panel.get_global_rect().has_point(click_pos):
+		return
+	var map_pos := get_canvas_transform().affine_inverse() * click_pos
 	for tower: Node2D in _build_mgr.get_built_towers():
-		if is_instance_valid(tower) and tower.is_click_in_area(click_pos):
+		if is_instance_valid(tower) and tower.is_click_in_area(map_pos):
 			_hide_tower_range()
 			_selected_tower = tower
 			tower.show_range(true)
 			_tower_menu.show_for_tower(tower, click_pos)
 			return
 	
-	var spot_idx: int = _build_mgr.get_spot_index_at_position(click_pos)
+	var spot_idx: int = _build_mgr.get_spot_index_at_position(map_pos)
 	if spot_idx >= 0 and _build_mgr.is_spot_occupied(spot_idx):
 		var spot_tower: Node2D = _build_mgr.get_tower_at_spot(spot_idx)
 		if spot_tower and is_instance_valid(spot_tower):
@@ -649,7 +661,7 @@ func _input(event: InputEvent) -> void:
 
 	if _build_mgr.can_build_on_spot(spot_idx):
 		_selected_build_position = _build_mgr.get_build_spots()[spot_idx].position
-		_build_menu.show_at(_selected_build_position)
+		_build_menu.show_at(get_canvas_transform() * _selected_build_position)
 
 func _is_blocking_dialog_open() -> bool:
 	return (_settings_dialog and _settings_dialog.visible) or (_level_info_dialog and _level_info_dialog.visible) or (_confirm_exit_level_dialog and _confirm_exit_level_dialog.visible)
@@ -720,7 +732,7 @@ func _spawn_damage_popup(damage: int) -> void:
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	
 	if _village_drawer:
-		label.global_position = _village_drawer.global_position + Vector2(0, -120)
+		label.position = _village_drawer.get_global_transform_with_canvas() * Vector2(0, -120)
 	
 	canvas.add_child(label)
 	

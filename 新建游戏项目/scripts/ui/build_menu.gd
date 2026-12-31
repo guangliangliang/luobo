@@ -343,11 +343,14 @@ func _add_close_icon(button: Button) -> void:
 	button.add_child(icon)
 
 func show_at(pos: Vector2) -> void:
+	position_at(pos)
+	_select_tower("arrow")
+	visible = true
+
+func position_at(pos: Vector2) -> void:
 	var screen_size: Vector2 = get_viewport_rect().size
 	position.x = pos.x + 220 if pos.x < screen_size.x * 0.5 else pos.x - 220 - MENU_SIZE.x
 	position.y = clampf(pos.y - MENU_SIZE.y * 0.5, 100.0, screen_size.y - MENU_SIZE.y - 10)
-	_select_tower("arrow")
-	visible = true
 
 func hide_menu() -> void:
 	visible = false
